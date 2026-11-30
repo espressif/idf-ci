@@ -35,6 +35,106 @@ def test_artifact_namespace_must_be_nonempty_when_set(monkeypatch):
         get_env_vars()
 
 
+@pytest.mark.parametrize(
+    'ci_source, passed_source, expected',
+    [
+        (None, None, None),
+        ('merge_request_event', None, None),
+        ('schedule', None, 'schedule'),
+        ('parent_pipeline', 'schedule', 'schedule'),
+        ('parent_pipeline', 'merge_request_event', None),
+        ('parent_pipeline', None, None),
+    ],
+)
+def test_s3_prefix_pipeline_source(monkeypatch, ci_source, passed_source, expected):
+    for name, value in (('CI_PIPELINE_SOURCE', ci_source), ('IDF_CI_ARTIFACT_PIPELINE_SOURCE', passed_source)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    assert get_env_vars().s3_prefix_pipeline_source == expected
+
+
+@pytest.mark.parametrize(
+    'ci_source, passed_source, expected',
+    [
+        (None, None, None),
+        ('merge_request_event', None, 'merge_request_event'),
+        ('schedule', None, 'schedule'),
+        ('parent_pipeline', 'schedule', 'schedule'),
+        ('parent_pipeline', 'merge_request_event', 'merge_request_event'),
+        ('parent_pipeline', None, None),
+    ],
+)
+def test_artifact_pipeline_source(monkeypatch, ci_source, passed_source, expected):
+    for name, value in (('CI_PIPELINE_SOURCE', ci_source), ('IDF_CI_ARTIFACT_PIPELINE_SOURCE', passed_source)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    assert get_env_vars().artifact_pipeline_source == expected
+
+
+@pytest.mark.parametrize(
+    'ci_source, tag, passed_source, expected',
+    [
+        ('push', 'v1.0', None, 'tag'),
+        ('web', 'v1.0', None, 'tag'),
+        (None, 'v1.0', None, 'tag'),
+        ('push', None, None, 'push'),
+        ('parent_pipeline', 'v1.0', 'schedule', 'schedule'),
+    ],
+)
+def test_pipeline_source_tag(monkeypatch, ci_source, tag, passed_source, expected):
+    for name, value in (
+        ('CI_PIPELINE_SOURCE', ci_source),
+        ('CI_COMMIT_TAG', tag),
+        ('IDF_CI_ARTIFACT_PIPELINE_SOURCE', passed_source),
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    assert get_env_vars().artifact_pipeline_source == expected
+    assert get_env_vars().s3_prefix_pipeline_source == expected
+
+
+def test_s3_prefix_tag_pipeline(monkeypatch):
+    from idf_ci.idf_gitlab.api import ArtifactManager
+
+    monkeypatch.setenv('CI_PIPELINE_SOURCE', 'push')
+    monkeypatch.setenv('CI_COMMIT_TAG', 'v1.0')
+    monkeypatch.setenv('IDF_CI_ARTIFACT_NAMESPACE', 'buildv2')
+    manager = ArtifactManager.__new__(ArtifactManager)
+    manager.settings = CiSettings()
+    assert manager._build_s3_prefix('abc') == 'espressif/esp-idf/abc_tag_buildv2/'
+
+
+@pytest.mark.parametrize(
+    'source, namespace, expected',
+    [
+        (None, None, 'espressif/esp-idf/abc/'),
+        ('merge_request_event', 'buildv2', 'espressif/esp-idf/abc_buildv2/'),
+        ('push', 'buildv2', 'espressif/esp-idf/abc_push_buildv2/'),
+        ('schedule', None, 'espressif/esp-idf/abc_schedule/'),
+        ('web', 'clang', 'espressif/esp-idf/abc_web_clang/'),
+        ('parent_pipeline', 'clang', 'espressif/esp-idf/abc_clang/'),
+    ],
+)
+def test_s3_prefix_includes_pipeline_source(monkeypatch, source, namespace, expected):
+    from idf_ci.idf_gitlab.api import ArtifactManager
+
+    if source:
+        monkeypatch.setenv('CI_PIPELINE_SOURCE', source)
+    if namespace:
+        monkeypatch.setenv('IDF_CI_ARTIFACT_NAMESPACE', namespace)
+    else:
+        monkeypatch.delenv('IDF_CI_ARTIFACT_NAMESPACE', raising=False)
+    manager = ArtifactManager.__new__(ArtifactManager)
+    manager.settings = CiSettings()
+    assert manager._build_s3_prefix('abc') == expected
+
+
 def test_cli_uses_each_config_file_without_leaking_previous_values(runner, tmp_path):
     first = tmp_path / 'first.toml'
     second = tmp_path / 'second.toml'
