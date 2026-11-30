@@ -20,6 +20,18 @@
 </div>
 <hr>
 
+## v1.5.2 (2026-11-30)
+
+### ✨ New Features
+
+- **ci**: report Windows and Linux test coverage together *(Fu Hanxi - 08e0f09)*
+
+### 🐛 Bug Fixes
+
+- **ci**: run Linux artifact tests against RustFS *(Fu Hanxi - 894d67b)*
+- rename JUnit path option in pytest template *(Fu Hanxi - 10e458a)*
+
+
 ## v1.5.1 (2026-11-24)
 
 ### 🏗️ Changes
