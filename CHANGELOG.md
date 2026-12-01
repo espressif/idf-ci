@@ -20,6 +20,13 @@
 </div>
 <hr>
 
+## v1.6.0 (2026-12-01)
+
+### ✨ New Features
+
+- add support of pipeline source in artifacts *(Evgeny Torbin - 1575b11)*
+
+
 ## v1.5.2 (2026-11-30)
 
 ### ✨ New Features
