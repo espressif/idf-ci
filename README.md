@@ -13,7 +13,7 @@ pip install -U idf-ci
 
 To run tests with esp-emu, install `idf-ci[espemu]` (Python 3.10+ and esptool 5). It is no longer installed by default.
 
-On Python 3.10+, idf-ci requires pytest-embedded-idf 2.10.1 or later and esptool 5.2 or later for root-relative JUnit `app_path`. Python 3.7–3.9 continues to use pytest-embedded 1.x and esptool 4; the JUnit setting in the generated `pytest.ini` is not supported there.
+Root-relative JUnit `app_path` is optional and requires `pytest-embedded` 2.10.1 or later. To enable it in `pytest.ini`, set `junit_path_relative_to_root = true` on 2.11 or later, or `junit_app_path_relative_to_root = true` on 2.10.1–2.10.x. If an existing `pytest.ini` enables either option and you use `pytest-embedded` 1.x, remove that line.
 
 ## Key Features
 
