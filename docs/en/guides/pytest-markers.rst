@@ -27,6 +27,10 @@ idf-ci registers pytest markers on top of the ones provided by pytest-embedded_.
 
 At least one of the expression, ``targets`` or ``configs`` must be given, otherwise the collection fails. All the given conditions must match for the test case to be disabled.
 
+.. note::
+
+    ``disable_test`` only deselects test cases in CI. When running locally, the matching test cases are not deselected and run as usual.
+
 Marker scope
 ============
 
@@ -108,22 +112,22 @@ A value that contains a comma is a **selector**, matched against the whole test 
 
 ``configs`` supports the same syntax, so ``configs=['*,iram']`` matches a two-DUT case whose second app is built with the ``iram`` sdkconfig.
 
-Disabling only in CI
-====================
+Using environment variables in the expression
+=============================================
 
-esp-bool-parser_ can resolve environment variables, so any CI variable can be used in the expression. An **unset** variable evaluates to the integer ``0``, so always compare against the value you expect:
+esp-bool-parser_ can resolve environment variables in the expression. An **unset** variable evaluates to the integer ``0``, so always compare against the value you expect:
 
 .. code-block:: python
 
-    # disabled in GitLab CI only
-    @pytest.mark.disable_test('CI_JOB_ID != 0', reason='IDF-1234')
-    def test_gitlab(dut):
+    # disabled when the environment variable `MY_FLAG` is set to "1"
+    @pytest.mark.disable_test('MY_FLAG == "1"', reason='IDF-1234')
+    def test_foo(dut):
         pass
 
 
-    # disabled in GitHub Actions only
-    @pytest.mark.disable_test('CI == "true"', reason='IDF-1234')
-    def test_github(dut):
+    # disabled when the environment variable `MY_FLAG` is set to any value
+    @pytest.mark.disable_test('MY_FLAG != 0', reason='IDF-1234')
+    def test_bar(dut):
         pass
 
 Migrating from ``temp_skip`` and ``temp_skip_ci``
@@ -139,7 +143,7 @@ The ESP-IDF used custom markers ``temp_skip`` and ``temp_skip_ci`` to temporaril
     - - ``@pytest.mark.temp_skip(targets=['esp32'], reason='IDF-1234')``
       - ``@pytest.mark.disable_test(targets=['esp32'], reason='IDF-1234')``
     - - ``@pytest.mark.temp_skip_ci(targets=['esp32'], reason='IDF-1234')``
-      - ``@pytest.mark.disable_test('CI_JOB_ID != 0', targets=['esp32'], reason='IDF-1234')``
+      - ``@pytest.mark.disable_test(targets=['esp32'], reason='IDF-1234')``
     - - ``@pytest.mark.temp_skip(targets=['esp32,*'], reason='IDF-1234')``
       - ``@pytest.mark.disable_test(targets=['esp32,*'], reason='IDF-1234')``
 
@@ -161,18 +165,6 @@ ESP-IDF allowed several ``temp_skip`` / ``temp_skip_ci`` markers on the same tes
 
     # works, targets are merged into one marker
     @pytest.mark.disable_test(targets=['esp32', 'esp32c3'], reason='IDF-1234, IDF-5678')
-    def test_foo(dut):
-        pass
-
-If the markers you want to merge have different conditions, join them with the boolean operators supported by esp-bool-parser_:
-
-.. code-block:: python
-
-    # was: temp_skip(targets=['esp32']) + temp_skip_ci(targets=['esp32c3'])
-    @pytest.mark.disable_test(
-        'IDF_TARGET == "esp32" or (IDF_TARGET == "esp32c3" and CI_JOB_ID != 0)',
-        reason='IDF-1234, IDF-5678',
-    )
     def test_foo(dut):
         pass
 
