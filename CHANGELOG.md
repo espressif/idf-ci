@@ -20,6 +20,13 @@
 </div>
 <hr>
 
+## v1.6.1 (2026-12-03)
+
+### 🐛 Bug Fixes
+
+- **pytest**: make root-relative JUnit reporting opt-in *(Fu Hanxi - 6c20883)*
+
+
 ## v1.6.0 (2026-12-01)
 
 ### ✨ New Features
