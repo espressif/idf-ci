@@ -72,9 +72,30 @@ class TestPytestPlugin:
 
 class TestDisableTestMarker:
     @pytest.fixture(autouse=True)
-    def setup(self, pytester, runner):
+    def setup(self, pytester, runner, monkeypatch):
         assert runner.invoke(click_cli, ['test', 'init', '--path', pytester.path]).exit_code == 0
         os.makedirs(pytester.path / 'build', exist_ok=True)
+        # the marker only deselects test cases in CI
+        monkeypatch.setenv('CI', '1')
+
+    def test_not_disabled_locally(self, pytester, monkeypatch):
+        pytester.makepyfile("""
+                import pytest
+
+                @pytest.mark.parametrize('target', ['esp32'], indirect=True)
+                @pytest.mark.disable_test(targets=['esp32'], reason='IDF-1234')
+                def test_foo(dut):
+                    pass
+            """)
+
+        res = pytester.runpytest('--target', 'esp32')
+        res.assert_outcomes(deselected=1)
+
+        for env_key in CiSettings().ci_detection_envs:
+            monkeypatch.delenv(env_key, raising=False)
+        res = pytester.runpytest('--target', 'esp32')
+        # selected, then fails because there is no build
+        res.assert_outcomes(errors=1, deselected=0)
 
     def test_disabled_by_targets(self, pytester):
         pytester.makepyfile("""

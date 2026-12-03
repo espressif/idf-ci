@@ -272,6 +272,11 @@ class IdfPytestPlugin:
                 filtered_items.append(item)
                 continue
 
+            # If the test is disabled and we are not in CI, keep it
+            if not get_ci_settings().is_in_ci:
+                filtered_items.append(item)
+                continue
+
             logger.info('Deselecting %s: %s', item.nodeid, is_disabled)
             item.stash[IDF_CI_PYTEST_DEBUG_INFO_KEY]['skip_reason'] = is_disabled
             deselected_items.append(item)
