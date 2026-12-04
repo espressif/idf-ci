@@ -43,7 +43,7 @@ dependencies = [
     "pytest-embedded-idf[serial]>=1.19,<3",
     "pytest-embedded-jtag>=1.19,<3",
     "pytest-embedded-qemu>=1.19,<3",
-    "pytest-ignore-test-results>=0.3.0,<1",
+    "pytest-ignore-test-results>=0.5.0,<1",
     "pytest-timeout",
     "pytest-rerunfailures",
     # logging / printing
