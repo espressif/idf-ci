@@ -20,6 +20,15 @@
 </div>
 <hr>
 
+## v1.6.2 (2026-12-07)
+
+### 🏗️ Changes
+
+- **pytest**: require pytest-embedded 1.19+ or 2.11+ *(Fu Hanxi - f43c060)*
+- **disable_test**: deselect tests only in CI *(Evgeny Torbin - e460bb2)*
+- update pytest-ignore-test-results dependencies *(Fu Hanxi - e027a43)*
+
+
 ## v1.6.1 (2026-12-03)
 
 ### 🐛 Bug Fixes
