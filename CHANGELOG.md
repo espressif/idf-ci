@@ -20,6 +20,13 @@
 </div>
 <hr>
 
+## v1.6.3 (2026-12-11)
+
+### 🐛 Bug Fixes
+
+- ignore disabled test cases in test child pipeline *(Evgeny Torbin - def287d)*
+
+
 ## v1.6.2 (2026-12-07)
 
 ### 🏗️ Changes
