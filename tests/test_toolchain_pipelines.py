@@ -363,6 +363,28 @@ def test_no_manifest_rejects_clang_cases_and_restores_global_state(monkeypatch, 
         App.MANIFEST = previous_manifest
 
 
+def test_test_pipeline_skips_cases_disabled_by_marker(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv('IDF_TOOLCHAIN', raising=False)
+    create_project('hello', tmp_path)
+    (tmp_path / 'test_disable_marker.py').write_text(
+        'import pytest\n'
+        '@pytest.mark.disable_test(targets=["esp32"], reason="IDF-1234")\n'
+        '@pytest.mark.parametrize("target, app_path", [("esp32", "hello")], indirect=True)\n'
+        'def test_disabled(dut): pass\n'
+        '@pytest.mark.disable_test(targets=["esp32c3"], reason="IDF-5678")\n'
+        '@pytest.mark.parametrize("target, app_path", [("esp32", "hello")], indirect=True)\n'
+        'def test_not_matching(dut): pass\n'
+    )
+    _refresh_ci_settings()
+
+    generate_test_child_pipeline(str(tmp_path / 'gcc.yml'), toolchain='gcc')
+
+    output = (tmp_path / 'gcc.yml').read_text()
+    assert 'test_disabled[' not in output
+    assert 'test_not_matching[' in output
+
+
 def test_toolchain_config_rejects_invalid_or_unbuilt_test_variants():
     for build, test in [(['gcc'], ['clang']), (['gcc', '../clang'], []), (['gcc', 'gcc'], []), ([], [])]:
         with pytest.raises(ValidationError):

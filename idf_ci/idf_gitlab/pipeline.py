@@ -304,7 +304,8 @@ def test_child_pipeline(
                     [
                         case
                         for case in get_pytest_cases()
-                        if all(
+                        if case.is_disabled is None
+                        and all(
                             app.target in manifest.enable_test_targets(app.path, config_name=app.config)
                             for app in case.apps
                         )
