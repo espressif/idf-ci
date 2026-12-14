@@ -6,6 +6,9 @@ on:
   pull_request:
     paths:
       - "**.py"
+      - pyproject.toml
+      - idf_ci/templates/**
+      - idf_ci/build_collect/template.html
       - .github/workflows/test-linux.yml
       - .github/workflows/report.yml
       - docker-compose.yml
