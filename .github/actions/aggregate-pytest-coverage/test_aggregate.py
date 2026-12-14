@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
+
 import subprocess
 import sys
 import tempfile
@@ -32,7 +35,12 @@ class AggregateCoverageTest(unittest.TestCase):
     def aggregate(self):
         result = subprocess.run(
             [
-                sys.executable, '-P', str(ACTION), str(self.inputs), str(self.output), 'pyproject.toml',
+                sys.executable,
+                '-P',
+                str(ACTION),
+                str(self.inputs),
+                str(self.output),
+                'pyproject.toml',
                 'test-results-windows test-results-linux',
             ],
             cwd=self.root,
