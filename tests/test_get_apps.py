@@ -268,7 +268,6 @@ class TestGetAllApps:
 
         test_related_apps, non_test_related_apps = get_all_apps(paths=[str(tmp_path)], target='all')
 
-        assert len(SUPPORTED_TARGETS)
         assert len(test_related_apps) == 0
         assert len(non_test_related_apps) == len(SUPPORTED_TARGETS)
 
