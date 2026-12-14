@@ -11,6 +11,7 @@ on:
       - idf_ci/build_collect/template.html
       - .github/workflows/test-linux.yml
       - .github/workflows/report.yml
+      - .github/actions/aggregate-pytest-coverage/**
       - docker-compose.yml
 
 jobs:
@@ -41,6 +42,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e '.[test]'
       - name: Fake IDF and Run Test
+        env:
+          COVERAGE_FILE: coverage-data-linux
         run: |
           export IDF_PATH=/tmp/esp-idf
           mkdir -p $IDF_PATH/tools/idf_py_actions
@@ -62,6 +65,7 @@ jobs:
             pr_number.txt
             pytest-linux.xml
             coverage-linux.xml
+            coverage-data-linux
           retention-days: 1
 
   windows:
@@ -77,6 +81,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e '.[test]'
       - name: Fake IDF and Run Test
+        env:
+          COVERAGE_FILE: coverage-data-windows
         run: |
           $env:IDF_PATH="D:\tmp\esp-idf"
           mkdir -p $env:IDF_PATH\tools\idf_py_actions
@@ -93,4 +99,19 @@ jobs:
           path: |
             pytest-windows.xml
             coverage-windows.xml
+            coverage-data-windows
           retention-days: 1
+
+  aggregate-coverage:
+    if: ${{ !cancelled() }}
+    needs: [linux, windows]
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/aggregate-pytest-coverage
+        with:
+          expected-shards: test-results-linux test-results-windows
