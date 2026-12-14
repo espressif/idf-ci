@@ -2,11 +2,16 @@ name: Aggregate pytest coverage
 description: Combine raw coverage artifacts from the current run against the checked-out source.
 
 inputs:
+  shards:
+    description: 'Ordered multiline list of "shard-id: Display Title" entries for expected test-results-* artifacts.'
+    required: false
+    default: ''
   expected-shards:
-    description: Whitespace-separated artifact names, each beginning with test-results-.
-    required: true
+    description: 'Deprecated whitespace-separated test-results-* artifact names (use shards instead).'
+    required: false
+    default: ''
   coverage-config:
-    description: Coverage.py configuration in the caller's checkout.
+    description: "Coverage.py configuration in the caller's checkout."
     default: pyproject.toml
 
 runs:
@@ -24,17 +29,18 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         CONFIG: ${{ inputs.coverage-config }}
+        SHARDS: ${{ inputs.shards }}
         EXPECTED_SHARDS: ${{ inputs.expected-shards }}
       run: |
         python -m pip install coverage==7.18.0
         python -P "$ACTION_PATH/aggregate.py" \
           "$RUNNER_TEMP/pytest-coverage-inputs" "$RUNNER_TEMP/pytest-coverage-summary" \
-          "$CONFIG" "$EXPECTED_SHARDS"
+          "$CONFIG" --shards "$SHARDS" --expected-shards "$EXPECTED_SHARDS"
     - uses: actions/upload-artifact@v7
       with:
         name: test-results-coverage-summary
         path: |
           ${{ runner.temp }}/pytest-coverage-summary/coverage-total.xml
-          ${{ runner.temp }}/pytest-coverage-summary/complete.txt
+          ${{ runner.temp }}/pytest-coverage-summary/report-manifest.json
         if-no-files-found: ignore
         retention-days: 7

@@ -11,6 +11,7 @@ on:
       - idf_ci/build_collect/template.html
       - .github/workflows/test-python.yml
       - .github/workflows/report-tests.yml
+      - .github/workflows/reusable-pr-test-report.yml
       - .github/actions/aggregate-pytest-coverage/**
       - docker-compose.yml
 
@@ -111,6 +112,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/aggregate-pytest-coverage
         with:
-          expected-shards: >-
-            test-results-linux-3.15
-            test-results-windows-3.7
+          shards: |
+            linux-3.15: Linux 3.15
+            windows-3.7: Windows 3.7
