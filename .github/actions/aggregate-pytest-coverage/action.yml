@@ -1,0 +1,40 @@
+name: Aggregate pytest coverage
+description: Combine raw coverage artifacts from the current run against the checked-out source.
+
+inputs:
+  expected-shards:
+    description: Whitespace-separated artifact names, each beginning with test-results-.
+    required: true
+  coverage-config:
+    description: Coverage.py configuration in the caller's checkout.
+    default: pyproject.toml
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v7
+      with:
+        pattern: test-results-*
+        path: ${{ runner.temp }}/pytest-coverage-inputs
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.14'
+    - name: Combine coverage from the expected test jobs
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        CONFIG: ${{ inputs.coverage-config }}
+        EXPECTED_SHARDS: ${{ inputs.expected-shards }}
+      run: |
+        python -m pip install coverage==7.18.0
+        python -P "$ACTION_PATH/aggregate.py" \
+          "$RUNNER_TEMP/pytest-coverage-inputs" "$RUNNER_TEMP/pytest-coverage-summary" \
+          "$CONFIG" "$EXPECTED_SHARDS"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: test-results-coverage-summary
+        path: |
+          ${{ runner.temp }}/pytest-coverage-summary/coverage-total.xml
+          ${{ runner.temp }}/pytest-coverage-summary/complete.txt
+        if-no-files-found: ignore
+        retention-days: 7

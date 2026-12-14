@@ -163,6 +163,9 @@ omit = [
     "idf_ci/_vendor.py",
 ]
 
+[tool.coverage.paths]
+idf_ci = ["idf_ci/", "**/idf_ci/"]
+
 [tool.commitizen]
 name = "czespressif"
 
