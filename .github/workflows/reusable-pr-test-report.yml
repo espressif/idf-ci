@@ -1,0 +1,120 @@
+name: Reusable PR Test Report
+
+on:
+  workflow_call:
+    inputs:
+      run-id:
+        description: Triggering workflow run ID.
+        required: true
+        type: number
+      head-sha:
+        description: Head commit SHA of the triggering run.
+        required: true
+        type: string
+      head-repository:
+        description: Full name of the triggering run's head repository.
+        required: true
+        type: string
+      head-branch:
+        description: Head branch name of the triggering run.
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  pull-requests: write
+
+jobs:
+  report:
+    name: Comment PR test report
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find the open PR for this run
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          HEAD_REPOSITORY: ${{ inputs.head-repository }}
+          HEAD_BRANCH: ${{ inputs.head-branch }}
+        run: |
+          set -o pipefail
+          number=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f "head=${HEAD_REPOSITORY%%/*}:$HEAD_BRANCH" -f state=open \
+            | jq -sr --arg sha "$HEAD_SHA" --arg head "$HEAD_REPOSITORY" --arg base "$GITHUB_REPOSITORY" \
+              '[.[][] | select(.head.sha == $sha and .head.repo.full_name == $head and .base.repo.full_name == $base)]
+               | if length == 1 then .[0].number else empty end')
+          printf 'number=%s\n' "$number" >> "$GITHUB_OUTPUT"
+
+      - name: Download test results
+        if: steps.pr.outputs.number != ''
+        uses: dawidd6/action-download-artifact@v21
+        with:
+          run_id: ${{ inputs.run-id }}
+          name_is_regexp: true
+          name: '^test-results-[a-zA-Z0-9._-]+$'
+          path: ${{ runner.temp }}/test-results
+          if_no_artifact_found: ignore
+
+      - name: Prepare coverage table
+        if: steps.pr.outputs.number != ''
+        id: files
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          root="$RUNNER_TEMP/test-results"
+          summary="$root/test-results-coverage-summary"
+          manifest="$summary/report-manifest.json"
+          has_manifest=false
+          if [ -f "$manifest" ] && jq -e 'type == "object"' "$manifest" >/dev/null 2>&1; then
+            has_manifest=true
+          fi
+
+          declare -A seen=()
+          {
+            echo 'FILES<<EOF'
+            if [ -f "$summary/coverage-total.xml" ]; then
+              summary_title=Partial
+              if [ "$has_manifest" = true ]; then
+                parsed_summary=$(jq -r 'if .summary == "Total" or .summary == "Partial" then .summary else "" end' "$manifest")
+                if [ -n "$parsed_summary" ]; then summary_title="$parsed_summary"; fi
+              fi
+              printf '%s, %s\n' "$summary_title" "$summary/coverage-total.xml"
+            fi
+
+            if [ "$has_manifest" = true ]; then
+              while IFS=$'\t' read -r shard title; do
+                if [[ ! "$shard" =~ ^[a-zA-Z0-9._-]+$ ]] || [ "$shard" = coverage-summary ]; then continue; fi
+                if [ -n "${seen[$shard]+x}" ]; then continue; fi
+                seen["$shard"]=1
+                if [[ ! "$title" =~ ^[A-Za-z0-9\ .\(\)/_+-]{1,64}$ ]]; then title="$shard"; fi
+                dir="$root/test-results-$shard"
+                if [ -f "$dir/coverage-$shard.xml" ] && [ -f "$dir/pytest-$shard.xml" ]; then
+                  printf '%s, %s, %s\n' "$title" "$dir/coverage-$shard.xml" "$dir/pytest-$shard.xml"
+                fi
+              done < <(jq -r '
+                (.shards // [])[]
+                | select(type == "object" and (.id | type == "string") and (.id | test("\\A[a-zA-Z0-9._-]+\\z")))
+                | .id as $id
+                | ((.title // "") | if (type == "string" and test("\\A[A-Za-z0-9 .()/_+-]{1,64}\\z")) then . else $id end) as $title
+                | "\($id)\t\($title)"
+              ' "$manifest")
+            fi
+
+            for dir in "$root"/test-results-*; do
+              shard=${dir##*/test-results-}
+              if [[ ! "$shard" =~ ^[a-zA-Z0-9._-]+$ ]] || [ "$shard" = coverage-summary ]; then continue; fi
+              if [ -n "${seen[$shard]+x}" ]; then continue; fi
+              if [ -f "$dir/coverage-$shard.xml" ] && [ -f "$dir/pytest-$shard.xml" ]; then
+                printf '%s, %s, %s\n' "$shard" "$dir/coverage-$shard.xml" "$dir/pytest-$shard.xml"
+              fi
+            done
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Comment on PR
+        if: steps.pr.outputs.number != '' && steps.files.outputs.FILES != ''
+        uses: MishaKav/pytest-coverage-comment@v1
+        with:
+          issue-number: ${{ steps.pr.outputs.number }}
+          multiple-files: ${{ steps.files.outputs.FILES }}
