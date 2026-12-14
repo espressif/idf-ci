@@ -46,22 +46,28 @@ def test_completions(runner):
 
 
 def test_init_but_already_exists(runner, tmp_dir):
-    build_profile_path = os.path.join(tmp_dir, '.idf_build_apps.toml')
-    ci_profile_path = os.path.join(tmp_dir, '.idf_ci.toml')
+    build_profile_path = Path(tmp_dir) / '.idf_build_apps.toml'
+    ci_profile_path = Path(tmp_dir) / '.idf_ci.toml'
+    pytest_ini_path = Path(tmp_dir) / 'pytest.ini'
 
-    # Create files first
-    Path(build_profile_path).touch()
-    Path(ci_profile_path).touch()
+    build_profile_path.write_text('# custom build config\n')
+    ci_profile_path.write_text('# custom ci config\n')
+    pytest_ini_path.write_text('# custom pytest config\n')
 
-    # Try to init again
     result = runner.invoke(click_cli, ['build', 'init', '--path', tmp_dir])
     assert result.exit_code == 0
+    assert 'already exists' in result.output
+    assert build_profile_path.read_text() == '# custom build config\n'
 
     result = runner.invoke(click_cli, ['init', '--path', tmp_dir])
     assert result.exit_code == 0
+    assert 'already exists' in result.output
+    assert ci_profile_path.read_text() == '# custom ci config\n'
 
     result = runner.invoke(click_cli, ['test', 'init', '--path', tmp_dir])
     assert result.exit_code == 0
+    assert 'already exists' in result.output
+    assert pytest_ini_path.read_text() == '# custom pytest config\n'
 
 
 def test_config_explain_without_python_38_typing_attributes(monkeypatch, runner):
@@ -74,14 +80,6 @@ def test_config_explain_without_python_38_typing_attributes(monkeypatch, runner)
 
 
 class TestConfig:
-    @pytest.fixture(autouse=True)
-    def _setup_method(self):
-        CiSettings.CLI_OVERRIDES = {}
-
-    @pytest.fixture(autouse=True)
-    def _teardown_method(self):
-        CiSettings.CLI_OVERRIDES = {}
-
     def test_config_nested_assignment_with_spaces(self, runner):
         result = runner.invoke(
             click_cli,

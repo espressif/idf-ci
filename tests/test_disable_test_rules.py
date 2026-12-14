@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
-import os
 
 import pytest
 from pydantic import ValidationError
@@ -131,7 +130,6 @@ class TestDisableTestRuleMatches:
     def test_matches(self, args, kwargs, targets, configs, expected):
         assert make_rule(*args, **kwargs).matches(targets, configs) is expected
 
-    @pytest.mark.skipif(not os.getenv('IDF_PATH'), reason='IDF_PATH is not set')
     def test_env_var_in_expression(self, monkeypatch):
         # esp-bool-parser resolves unknown CAPS attributes from the environment,
         # which is how a "CI only" disable is expressed. An unset variable evaluates

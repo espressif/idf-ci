@@ -189,11 +189,9 @@ class TestTestPipelineJobTemplate:
         template = env.from_string(settings.gitlab.test_pipeline.job_template_jinja)
         rendered = template.render(settings=settings)
 
-        assert 'before_script:' in rendered
-        assert '- pip install -U idf-ci' in rendered
-        # No extra before_script commands when job_before_script_extra is empty
-        assert '- apt-get update' not in rendered
-        assert '- pip install some-test-dep' not in rendered
+        parsed = yaml.safe_load(rendered)
+        job_template = parsed[settings.gitlab.test_pipeline.job_template_name]
+        assert job_template['before_script'] == ['pip install -U idf-ci']
 
 
 def test_rendered_gitlab_pipelines_include_job_name_suffixes_and_artifacts():

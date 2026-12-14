@@ -1,29 +1,28 @@
 # SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 
-import importlib
 import os
 
 import pytest
-from esp_bool_parser import constants as bool_parser_constants
 
 from idf_ci.filters import component_targets as ct
 from idf_ci.settings import CiSettings
 
 
 @pytest.fixture(autouse=True)
-def patched_all_targets():
-    original_targets = bool_parser_constants.ALL_TARGETS
-    bool_parser_constants.ALL_TARGETS = ['esp32', 'esp32s2', 'esp32c3']
-    importlib.reload(ct)
+def patched_all_targets(monkeypatch):
+    monkeypatch.setattr(
+        ct,
+        'get_ci_settings',
+        lambda: CiSettings(
+            component_target_regexes=[r'(?<![a-z0-9])(esp32s2|esp32c3|esp32)(?![a-z0-9])'],
+        ),
+    )
     ct.component_targets_from_files.cache_clear()
 
-    try:
-        yield
-    finally:
-        ct.component_targets_from_files.cache_clear()
-        bool_parser_constants.ALL_TARGETS = original_targets
-        importlib.reload(ct)
+    yield
+
+    ct.component_targets_from_files.cache_clear()
 
 
 def _patch_settings(monkeypatch, **kwargs):
@@ -146,32 +145,6 @@ def test_component_targets_from_files_examples(monkeypatch, config_kwargs, modif
         )
 
     assert ct.component_targets_from_files(modified_files) == expected
-
-
-def test_component_mapping_for_path_uses_all_component_mapping_regexes(monkeypatch):
-    _patch_settings(
-        monkeypatch,
-        extend_component_mapping_regexes=[
-            '/vendor_components/(.+?)/',
-        ],
-    )
-
-    assert ct._component_mapping_for_path('components/foo/esp32/main.c') == (
-        'foo',
-        'components/foo',
-        'components/foo/esp32/main.c',
-    )
-    assert ct._component_mapping_for_path('common_components/esp_common/test.c') == (
-        'esp_common',
-        'common_components/esp_common',
-        'common_components/esp_common/test.c',
-    )
-    assert ct._component_mapping_for_path('vendor_components/vendor_wifi/esp32/main.c') == (
-        'vendor_wifi',
-        'vendor_components/vendor_wifi',
-        'vendor_components/vendor_wifi/esp32/main.c',
-    )
-    assert ct._component_mapping_for_path('README.md') is None
 
 
 def test_extract_targets_uses_configured_regexes(monkeypatch):

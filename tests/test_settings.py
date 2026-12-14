@@ -99,37 +99,31 @@ def test_pipeline_source_tag(monkeypatch, ci_source, tag, passed_source, expecte
     assert get_env_vars().s3_prefix_pipeline_source == expected
 
 
-def test_s3_prefix_tag_pipeline(monkeypatch):
-    from idf_ci.idf_gitlab.api import ArtifactManager
-
-    monkeypatch.setenv('CI_PIPELINE_SOURCE', 'push')
-    monkeypatch.setenv('CI_COMMIT_TAG', 'v1.0')
-    monkeypatch.setenv('IDF_CI_ARTIFACT_NAMESPACE', 'buildv2')
-    manager = ArtifactManager.__new__(ArtifactManager)
-    manager.settings = CiSettings()
-    assert manager._build_s3_prefix('abc') == 'espressif/esp-idf/abc_tag_buildv2/'
-
-
 @pytest.mark.parametrize(
-    'source, namespace, expected',
+    'source, tag, namespace, expected',
     [
-        (None, None, 'espressif/esp-idf/abc/'),
-        ('merge_request_event', 'buildv2', 'espressif/esp-idf/abc_buildv2/'),
-        ('push', 'buildv2', 'espressif/esp-idf/abc_push_buildv2/'),
-        ('schedule', None, 'espressif/esp-idf/abc_schedule/'),
-        ('web', 'clang', 'espressif/esp-idf/abc_web_clang/'),
-        ('parent_pipeline', 'clang', 'espressif/esp-idf/abc_clang/'),
+        (None, None, None, 'espressif/esp-idf/abc/'),
+        ('merge_request_event', None, 'buildv2', 'espressif/esp-idf/abc_buildv2/'),
+        ('push', None, 'buildv2', 'espressif/esp-idf/abc_push_buildv2/'),
+        ('push', 'v1.0', 'buildv2', 'espressif/esp-idf/abc_tag_buildv2/'),
+        ('schedule', None, None, 'espressif/esp-idf/abc_schedule/'),
+        ('web', None, 'clang', 'espressif/esp-idf/abc_web_clang/'),
+        ('parent_pipeline', None, 'clang', 'espressif/esp-idf/abc_clang/'),
     ],
 )
-def test_s3_prefix_includes_pipeline_source(monkeypatch, source, namespace, expected):
+def test_s3_prefix_includes_pipeline_source(monkeypatch, source, tag, namespace, expected):
     from idf_ci.idf_gitlab.api import ArtifactManager
 
-    if source:
-        monkeypatch.setenv('CI_PIPELINE_SOURCE', source)
-    if namespace:
-        monkeypatch.setenv('IDF_CI_ARTIFACT_NAMESPACE', namespace)
-    else:
-        monkeypatch.delenv('IDF_CI_ARTIFACT_NAMESPACE', raising=False)
+    monkeypatch.delenv('IDF_CI_ARTIFACT_PIPELINE_SOURCE', raising=False)
+    for name, value in (
+        ('CI_PIPELINE_SOURCE', source),
+        ('CI_COMMIT_TAG', tag),
+        ('IDF_CI_ARTIFACT_NAMESPACE', namespace),
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
     manager = ArtifactManager.__new__(ArtifactManager)
     manager.settings = CiSettings()
     assert manager._build_s3_prefix('abc') == expected
@@ -267,12 +261,15 @@ def test_all_component_mapping_regexes():
     patterns = CiSettings().all_component_mapping_regexes
     assert len(patterns) == 2
 
-    test_path = '/components/test_component/test.c'
-    for pattern in patterns:
-        match = pattern.search(test_path)
-        if '/components/(.+)/' in pattern.pattern:
-            assert match is not None
-            assert match.group(1) == 'test_component'
+    components_pattern = next(pattern for pattern in patterns if pattern.pattern == '/components/(.+?)/')
+    match = components_pattern.search('/components/test_component/test.c')
+    assert match is not None
+    assert match.group(1) == 'test_component'
+
+    common_pattern = next(pattern for pattern in patterns if pattern.pattern == '/common_components/(.+?)/')
+    common_match = common_pattern.search('/common_components/esp_common/test.c')
+    assert common_match is not None
+    assert common_match.group(1) == 'esp_common'
 
 
 def test_all_component_target_regexes():
@@ -370,44 +367,35 @@ def test_ci_profile_not_specified(runner):
         assert os.path.exists(tmp_d + os.sep + '.idf_build_apps.toml')
 
 
-def test_legacy_gitlab_artifact_native_keys_still_work(tmp_path, runner):
+def test_legacy_gitlab_artifact_native_keys_still_work_and_warn(tmp_path, runner):
     custom_config = tmp_path / 'custom_ci_config.toml'
-    with open(custom_config, 'w') as f:
-        f.write("""
+    custom_config.write_text(
+        """
 [gitlab.artifacts]
 build_job_filepatterns = ["legacy-build/**"]
 test_job_filepatterns = ["legacy-test/**"]
-""")
+"""
+    )
 
-    with pytest.warns(DeprecatedConfigWarning):
+    with pytest.warns(DeprecatedConfigWarning) as record:
         result = runner.invoke(click_cli, ['--config-file', custom_config, 'completions'])
+        settings = CiSettings()
 
     assert result.exit_code == 0
-    assert CiSettings().gitlab.artifacts.native.build_job_filepatterns == ['legacy-build/**']
-    assert CiSettings().gitlab.artifacts.native.test_job_filepatterns == ['legacy-test/**']
+    assert settings.gitlab.artifacts.native.build_job_filepatterns == ['legacy-build/**']
+    assert settings.gitlab.artifacts.native.test_job_filepatterns == ['legacy-test/**']
 
-
-def test_legacy_gitlab_artifact_native_keys_warn():
-    with pytest.warns(DeprecatedConfigWarning) as record:
-        CiSettings.model_validate(
-            {
-                'gitlab': {
-                    'artifacts': {
-                        'build_job_filepatterns': ['legacy-build/**'],
-                        'test_job_filepatterns': ['legacy-test/**'],
-                    }
-                }
-            }
-        )
-
-    assert (
+    messages = [str(w.message) for w in record]
+    assert any(
         'Config key `gitlab.artifacts.build_job_filepatterns` is deprecated; '
-        'use `gitlab.artifacts.native.build_job_filepatterns` instead.'
-    ) in str(record[0].message)
-    assert (
+        'use `gitlab.artifacts.native.build_job_filepatterns` instead.' in msg
+        for msg in messages
+    )
+    assert any(
         'Config key `gitlab.artifacts.test_job_filepatterns` is deprecated; '
-        'use `gitlab.artifacts.native.test_job_filepatterns` instead.'
-    ) in str(record[1].message)
+        'use `gitlab.artifacts.native.test_job_filepatterns` instead.' in msg
+        for msg in messages
+    )
 
 
 def test_new_gitlab_artifact_native_keys_take_precedence_over_legacy():

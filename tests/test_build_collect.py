@@ -70,7 +70,6 @@ def find_missing_test_case(
     return None
 
 
-@pytest.mark.skipif(not os.getenv('IDF_PATH'), reason='IDF_PATH is not set')
 class TestBuildCollect:
     @pytest.fixture(autouse=True)
     def setup_test_projects(self, tmp_path: Path):
@@ -614,6 +613,11 @@ class TestBuildCollect:
 
         soup = BeautifulSoup(html_output, 'html.parser')
         assert soup.find('html') is not None
+        assert soup.find('table') is not None
+        text = soup.get_text()
+        assert 'foo' in text
+        assert 'bar' in text
+        assert 'esp32' in text
 
     def test_build_collect_html_apps_count_excludes_disabled(self, tmp_path) -> None:
         with open(tmp_path / '.build-test-rules.yml', 'w') as fw:

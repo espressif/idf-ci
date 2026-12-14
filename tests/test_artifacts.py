@@ -17,7 +17,7 @@ from idf_ci.idf_gitlab.api import S3Error
 from idf_ci.settings import _refresh_ci_settings
 
 
-@pytest.fixture(scope='session', autouse=True)
+@pytest.fixture(scope='session')
 def setup_s3_buckets():
     client = minio.Minio('localhost:9100', access_key='rustfsadmin', secret_key='rustfsadmin', secure=False)
     for bucket in ['private', 'public']:
@@ -113,7 +113,7 @@ class TestUploadDownloadArtifacts:
         os.chdir(curdir)
 
     @pytest.fixture
-    def s3_client(self) -> minio.Minio:
+    def s3_client(self, setup_s3_buckets) -> minio.Minio:  # noqa: ARG002
         client = ArtifactManager().s3_client
         assert client is not None
 
@@ -329,6 +329,7 @@ class TestUploadDownloadArtifacts:
     def test_download_with_build_dir_only_downloads_specified_dir(
         self,
         runner,
+        s3_client,  # noqa: ARG002
         sample_artifacts_dir,
     ):
         shutil.copytree(sample_artifacts_dir, sample_artifacts_dir.parent / 'build_esp32s2_build')
@@ -374,6 +375,7 @@ class TestUploadDownloadArtifacts:
     def test_download_with_presigned_json_and_build_dir_only_downloads_specified_dir(
         self,
         runner,
+        s3_client,  # noqa: ARG002
         tmp_path,
         sample_artifacts_dir,
     ):
@@ -432,7 +434,13 @@ class TestUploadDownloadArtifacts:
             'test.bin',
         ]
 
-    def test_download_with_relative_folder_from_nested_cwd(self, runner, tmp_path, monkeypatch):
+    def test_download_with_relative_folder_from_nested_cwd(
+        self,
+        runner,
+        s3_client,  # noqa: ARG002
+        tmp_path,
+        monkeypatch,
+    ):
         build_dir = tmp_path / 'examples' / 'app' / 'build_esp32_build'
         build_dir.mkdir(parents=True)
         (build_dir / 'test.bin').write_text('Binary content', encoding='utf-8')
@@ -473,6 +481,7 @@ class TestUploadDownloadArtifacts:
     def test_cli_generate_presigned_json(
         self,
         runner,
+        s3_client,  # noqa: ARG002
         sample_artifacts_dir,  # noqa: ARG002
     ):
         commit_sha = 'cli_test_sha_123'
@@ -509,7 +518,13 @@ class TestUploadDownloadArtifacts:
         response = requests.get(presigned_urls['app/build_esp32_build/size.json'])
         assert response.status_code == 200
 
-    def test_cli_download_with_presigned_json(self, runner, tmp_path, sample_artifacts_dir):
+    def test_cli_download_with_presigned_json(
+        self,
+        runner,
+        s3_client,  # noqa: ARG002
+        tmp_path,
+        sample_artifacts_dir,
+    ):
         commit_sha = 'presigned_test_sha_123'
 
         result = runner.invoke(
@@ -579,12 +594,32 @@ class TestUploadDownloadArtifacts:
         assert (sample_artifacts_dir / 'size.json').exists()
         assert (sample_artifacts_dir / 'size.json').read_text() == '{"size": 1024}'
 
-    # Error Handling Tests
-    def test_download_without_s3_credentials(self, runner, tmp_path, monkeypatch):
-        # Remove S3 credentials
-        monkeypatch.delenv('IDF_S3_ACCESS_KEY')
 
-        # Try to download artifacts
+class TestArtifactsWithoutS3Credentials:
+    @pytest.fixture(autouse=True)
+    def setup_test_dir(self, tmp_path, monkeypatch):
+        (tmp_path / '.idf_ci.toml').write_text(
+            textwrap.dedent("""
+                [gitlab]
+                project = "espressif/esp-idf"
+
+                [gitlab.artifacts.s3]
+                enable = true
+
+                [gitlab.artifacts.s3.configs.flash]
+                bucket = "private"
+                zip_first = true
+                build_dir_pattern = "**/build*/"
+                patterns = ["*.bin"]
+            """)
+        )
+        _refresh_ci_settings()
+
+        monkeypatch.delenv('IDF_S3_SERVER', raising=False)
+        monkeypatch.delenv('IDF_S3_ACCESS_KEY', raising=False)
+        monkeypatch.delenv('IDF_S3_SECRET_KEY', raising=False)
+
+    def test_download_without_s3_credentials(self, runner, tmp_path):
         result = runner.invoke(
             click_cli,
             [
@@ -601,17 +636,11 @@ class TestUploadDownloadArtifacts:
         assert isinstance(result.exception, S3Error)
         assert 'S3 client is not configured properly' in result.exception.args[0]
 
-    def test_upload_without_s3_credentials(
-        self,
-        runner,
-        tmp_path,
-        sample_artifacts_dir,  # noqa
-        monkeypatch,
-    ):
-        # Remove S3 credentials
-        monkeypatch.delenv('IDF_S3_ACCESS_KEY')
+    def test_upload_without_s3_credentials(self, runner, tmp_path):
+        build_dir = tmp_path / 'app' / 'build_esp32_build'
+        build_dir.mkdir(parents=True)
+        (build_dir / 'test.bin').write_text('Binary content', encoding='utf-8')
 
-        # Try to upload artifacts
         result = runner.invoke(
             click_cli,
             [
