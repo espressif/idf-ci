@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 
-import os
 import textwrap
 from pathlib import Path
 
@@ -11,7 +10,6 @@ from conftest import create_project
 from idf_ci.scripts import build
 
 
-@pytest.mark.skipif(not os.getenv('IDF_PATH'), reason='IDF_PATH is not set')
 class TestBuild:
     @pytest.fixture(autouse=True)
     def setup_test_projects(self, tmp_path: Path):

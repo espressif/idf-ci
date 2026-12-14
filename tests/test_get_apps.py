@@ -27,16 +27,18 @@ SUPPORTED_TARGETS = [
 ]
 
 
-@pytest.mark.skipif(os.getenv('IDF_PATH') is None, reason='IDF_PATH is set')
 class TestGetAllApps:
     @pytest.fixture(autouse=True)
     def _setup(self, runner):
         assert runner.invoke(click_cli, ['build', 'init']).exit_code == 0
         assert runner.invoke(click_cli, ['test', 'init']).exit_code == 0
 
+        original_targets = DEFAULT_BUILD_TARGETS.get()
         DEFAULT_BUILD_TARGETS.set(SUPPORTED_TARGETS)
 
         yield
+
+        DEFAULT_BUILD_TARGETS.set(original_targets)
 
     def test_without_test_scripts(self, tmp_path: Path) -> None:
         create_project('foo', tmp_path)

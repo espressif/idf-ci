@@ -74,14 +74,6 @@ def test_config_explain_without_python_38_typing_attributes(monkeypatch, runner)
 
 
 class TestConfig:
-    @pytest.fixture(autouse=True)
-    def _setup_method(self):
-        CiSettings.CLI_OVERRIDES = {}
-
-    @pytest.fixture(autouse=True)
-    def _teardown_method(self):
-        CiSettings.CLI_OVERRIDES = {}
-
     def test_config_nested_assignment_with_spaces(self, runner):
         result = runner.invoke(
             click_cli,

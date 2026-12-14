@@ -70,7 +70,6 @@ def find_missing_test_case(
     return None
 
 
-@pytest.mark.skipif(not os.getenv('IDF_PATH'), reason='IDF_PATH is not set')
 class TestBuildCollect:
     @pytest.fixture(autouse=True)
     def setup_test_projects(self, tmp_path: Path):

@@ -3,22 +3,10 @@
 
 import os
 import subprocess
-import tempfile
 
 import pytest
 
 from idf_ci.idf_gitlab import ArtifactParams
-
-
-@pytest.fixture(autouse=True)
-def setup(tmp_path):
-    """Change to temporary directory for tests."""
-    curdir = os.getcwd()
-    os.chdir(tmp_path)
-
-    yield
-
-    os.chdir(curdir)
 
 
 @pytest.fixture(autouse=True)
@@ -66,7 +54,7 @@ def local_sha():
     return get_commit_sha('local-branch')
 
 
-def test_commit_sha_precedence(monkeypatch, feature_sha, local_sha):
+def test_commit_sha_precedence(monkeypatch, tmp_path_factory, feature_sha, local_sha):
     """Test the precedence of commit SHA resolution in StorageParams."""
     # 1. Test CLI commit SHA has the highest priority
     params = ArtifactParams(commit_sha='cli-sha')
@@ -87,9 +75,7 @@ def test_commit_sha_precedence(monkeypatch, feature_sha, local_sha):
     assert params.commit_sha == local_sha
 
     # 5. Test ValueError when no commit SHA can be determined
-    new_empty_folder = os.path.join(tempfile.gettempdir(), 'new_empty_folder')
-    os.makedirs(new_empty_folder, exist_ok=True)
-    os.chdir(new_empty_folder)
+    os.chdir(tmp_path_factory.mktemp('empty'))
 
     with pytest.raises(
         ValueError,
