@@ -1,4 +1,4 @@
-name: Tests
+name: Python Tests
 
 on:
   push:
@@ -9,13 +9,14 @@ on:
       - pyproject.toml
       - idf_ci/templates/**
       - idf_ci/build_collect/template.html
-      - .github/workflows/test-linux.yml
-      - .github/workflows/report.yml
+      - .github/workflows/test-python.yml
+      - .github/workflows/report-tests.yml
       - .github/actions/aggregate-pytest-coverage/**
       - docker-compose.yml
 
 jobs:
-  linux:
+  test-linux:
+    name: pytest (Linux, Python 3.15)
     runs-on: ubuntu-latest
 
     services:
@@ -36,14 +37,14 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: "3.15"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e '.[test]'
-      - name: Fake IDF and Run Test
+      - name: Run pytest
         env:
-          COVERAGE_FILE: coverage-data-linux
+          COVERAGE_FILE: coverage-data-linux-3.15
         run: |
           export IDF_PATH=/tmp/esp-idf
           mkdir -p $IDF_PATH/tools/idf_py_actions
@@ -51,38 +52,33 @@ jobs:
           echo "SUPPORTED_TARGETS = ['esp32', 'esp32s2', 'esp32c3', 'esp32s3', 'esp32c2', 'esp32c6', 'esp32h2', 'esp32p4']" >> constants.py
           echo "PREVIEW_TARGETS = ['linux', 'esp32c5', 'esp32c61', 'esp32h21']" >> constants.py
           popd
-          pytest --junitxml pytest-linux.xml --cov-report=xml:coverage-linux.xml tests/
-      - name: Save PR number
-        if: ${{ github.event_name == 'pull_request' }}
-        run: |
-          echo ${{ github.event.number }} > pr_number.txt
+          pytest --junitxml pytest-linux-3.15.xml --cov-report=xml:coverage-linux-3.15.xml tests/
       - name: Upload test results
         uses: actions/upload-artifact@v7
-        if: always() # always run even if the previous step fails
+        if: always()
         with:
-          name: test-results-linux
+          name: test-results-linux-3.15
           path: |
-            pr_number.txt
-            pytest-linux.xml
-            coverage-linux.xml
-            coverage-data-linux
+            pytest-linux-3.15.xml
+            coverage-linux-3.15.xml
+            coverage-data-linux-3.15
           retention-days: 1
 
-  windows:
+  test-windows:
+    name: pytest (Windows, Python 3.7)
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
-      - name: Set up Python "3.7"
-        uses: actions/setup-python@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.7"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e '.[test]'
-      - name: Fake IDF and Run Test
+      - name: Run pytest
         env:
-          COVERAGE_FILE: coverage-data-windows
+          COVERAGE_FILE: coverage-data-windows-3.7
         run: |
           $env:IDF_PATH="D:\tmp\esp-idf"
           mkdir -p $env:IDF_PATH\tools\idf_py_actions
@@ -90,21 +86,22 @@ jobs:
           echo "SUPPORTED_TARGETS = ['esp32', 'esp32s2', 'esp32c3', 'esp32s3', 'esp32c2', 'esp32c6', 'esp32h2', 'esp32p4']" >> constants.py
           echo "PREVIEW_TARGETS = ['linux', 'esp32c5', 'esp32c61', 'esp32h21']" >> constants.py
           popd
-          pytest --junitxml pytest-windows.xml --cov-report=xml:coverage-windows.xml tests/
+          pytest --junitxml pytest-windows-3.7.xml --cov-report=xml:coverage-windows-3.7.xml tests/
       - name: Upload test results
         uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: test-results-windows
+          name: test-results-windows-3.7
           path: |
-            pytest-windows.xml
-            coverage-windows.xml
-            coverage-data-windows
+            pytest-windows-3.7.xml
+            coverage-windows-3.7.xml
+            coverage-data-windows-3.7
           retention-days: 1
 
   aggregate-coverage:
+    name: Aggregate coverage
     if: ${{ !cancelled() }}
-    needs: [linux, windows]
+    needs: [test-linux, test-windows]
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -114,4 +111,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/aggregate-pytest-coverage
         with:
-          expected-shards: test-results-linux test-results-windows
+          expected-shards: >-
+            test-results-linux-3.15
+            test-results-windows-3.7
