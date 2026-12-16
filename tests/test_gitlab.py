@@ -110,6 +110,26 @@ class TestPipelineVariables:
             'IDF_CI_SKIP_TARGET_TEST_JOBS': '0',
         }
 
+    def test_non_mr_preserves_explicit_filter_expr(self, monkeypatch):
+        monkeypatch.setenv('CI_COMMIT_SHA', '12345abcde')
+        monkeypatch.setenv('IDF_CI_SELECT_BY_FILTER_EXPR', 'jtag')
+
+        assert pipeline_variables() == {
+            'IDF_CI_SELECT_BY_FILTER_EXPR': 'jtag',
+            'PIPELINE_COMMIT_SHA': '12345abcde',
+        }
+
+    def test_non_mr_forwards_explicit_select_all_with_filter_expr(self, monkeypatch):
+        monkeypatch.setenv('CI_COMMIT_SHA', '12345abcde')
+        monkeypatch.setenv('IDF_CI_SELECT_BY_FILTER_EXPR', 'jtag')
+        monkeypatch.setenv('IDF_CI_SELECT_ALL_PYTEST_CASES', '1')
+
+        assert pipeline_variables() == {
+            'IDF_CI_SELECT_BY_FILTER_EXPR': 'jtag',
+            'IDF_CI_SELECT_ALL_PYTEST_CASES': '1',
+            'PIPELINE_COMMIT_SHA': '12345abcde',
+        }
+
     def test_mr_description_overrides_forwarded_filters(self, monkeypatch):
         monkeypatch.setenv('CI_MERGE_REQUEST_IID', '123')
         monkeypatch.setenv('IDF_CI_SELECT_BY_FILTER_EXPR', 'old_filter')

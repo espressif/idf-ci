@@ -66,8 +66,9 @@ def pipeline_variables() -> t.Dict[str, str]:
 
     # non-MR pipelines
     if envs.CI_MERGE_REQUEST_IID is None:
-        res['IDF_CI_SELECT_ALL_PYTEST_CASES'] = '1'
-        logger.info('Setting `IDF_CI_SELECT_ALL_PYTEST_CASES=1` since running in a non-MR pipeline')
+        if not envs.IDF_CI_SELECT_BY_FILTER_EXPR:
+            res['IDF_CI_SELECT_ALL_PYTEST_CASES'] = '1'
+            logger.info('Setting `IDF_CI_SELECT_ALL_PYTEST_CASES=1` since running in a non-MR pipeline')
 
         if envs.CI_COMMIT_SHA:
             res['PIPELINE_COMMIT_SHA'] = envs.CI_COMMIT_SHA
