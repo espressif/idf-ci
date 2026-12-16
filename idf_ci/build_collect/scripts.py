@@ -143,9 +143,7 @@ def create_test_case_info(test_case: PytestCase, app: App):
     """
     enabled_targets = enabled_test_targets(app)
 
-    # `disable_test` disables the whole test case, the deprecated `temp_skip` markers
-    # are matched per target
-    marker_reason = test_case.is_disabled or test_case.skipped_targets().get(app.target)
+    marker_reason = test_case.is_disabled
 
     disabled_by_manifest = app.target not in enabled_targets
     disabled_by_marker = marker_reason is not None
@@ -165,10 +163,7 @@ def create_test_case_info(test_case: PytestCase, app: App):
     )
 
 
-def create_test_case_missing_app_info(
-    test_case: PytestCase,
-    target: str,
-):
+def create_test_case_missing_app_info(test_case: PytestCase):
     """Create information about test case with missing app.
 
     :param test_case: PytestCase instance.
@@ -176,7 +171,7 @@ def create_test_case_missing_app_info(
 
     :returns: CaseInfo instance.
     """
-    marker_reason = test_case.is_disabled or test_case.skipped_targets().get(target)
+    marker_reason = test_case.is_disabled
 
     disabled_by_marker = marker_reason is not None
     disabled = disabled_by_marker
@@ -296,7 +291,7 @@ def process_missing_apps(
 
         # Process test cases
         for case in test_cases:
-            info = create_test_case_missing_app_info(case, app_key.target)
+            info = create_test_case_missing_app_info(case)
             test_case_info_list.append(info)
             missing_app_test_cases.add(case.caseid)
 

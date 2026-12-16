@@ -375,36 +375,6 @@ class TestBuildCollect:
         assert result.summary.total_test_cases_used == 1
         assert find_test_case(result, (tmp_path / 'foo'), 'esp32', 'default', 'esp32.default.test_foo')
 
-    def test_build_collect_temp_skip_ci_marker(self, tmp_path) -> None:
-        with open(tmp_path / 'foo' / 'test_foo9.py', 'w') as fw:
-            fw.write(
-                textwrap.dedent("""
-            import pytest
-
-            @pytest.mark.parametrize('target', ['esp32', 'esp32c3'], indirect=True)
-            @pytest.mark.temp_skip_ci(targets=['esp32c3'], reason='Temporary skip for CI')
-            def test_foo1(dut):
-                pass
-
-            @pytest.mark.parametrize('target', ['esp32', 'esp32c3'], indirect=True)
-            @pytest.mark.temp_skip(targets=['esp32c3'], reason='Temporary skip for CI')
-            def test_foo2(dut):
-                pass
-            """)
-            )
-
-        result = collect_apps()
-        assert result.summary.total_test_cases == 4
-        assert result.summary.total_test_cases_used == 2
-        assert result.summary.total_test_cases_disabled == 2
-        assert find_test_case(result, Path('foo'), 'esp32', 'default', 'esp32.default.test_foo1')
-        assert find_test_case(result, Path('foo'), 'esp32', 'default', 'esp32.default.test_foo2')
-
-        test_case = find_test_case(result, Path('foo'), 'esp32c3', 'default', 'esp32c3.default.test_foo1')
-        assert test_case is not None
-        assert test_case.disabled_by_marker
-        assert test_case.skip_reason == 'Temporary skip for CI'
-
     def test_build_collect_disable_test_marker(self, tmp_path) -> None:
         with open(tmp_path / 'foo' / 'test_foo9_disable.py', 'w') as fw:
             fw.write(
