@@ -20,6 +20,17 @@
 </div>
 <hr>
 
+## v1.6.4 (2026-12-16)
+
+### 🐛 Bug Fixes
+
+- **gitlab**: keep IDF_CI_SELECT_BY_FILTER_EXPR in non-MR pipelines *(Fu Hanxi - ad69f97)*
+
+### 🏗️ Changes
+
+- remove per-version Python classifiers *(Fu Hanxi - 663aec8)*
+
+
 ## v1.6.3 (2026-12-11)
 
 ### 🐛 Bug Fixes
