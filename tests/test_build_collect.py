@@ -609,3 +609,165 @@ class TestBuildCollect:
         row = next((r for r in context['rows'] if r['project_path'] == str(tmp_path / 'foo')), None)
         assert row is not None
         assert row['apps'] == expected_apps
+
+    def test_single_walk_and_in_memory_sdkconfig_matches_find_apps(self, tmp_path: Path, monkeypatch) -> None:
+        from idf_build_apps import find_apps
+        from idf_build_apps.args import FindArguments
+
+        # 1. Apps whose sdkconfig files pin CONFIG_IDF_TARGET
+        app_fixed = create_project('app_fixed', tmp_path)
+        (app_fixed / 'sdkconfig.defaults').write_text('CONFIG_IDF_TARGET="esp32"\n', encoding='utf-8')
+        app_c3 = create_project('app_c3', tmp_path)
+        (app_c3 / 'sdkconfig.ci.c3').write_text('CONFIG_IDF_TARGET="esp32c3"\n', encoding='utf-8')
+
+        # 2. App using ${IDF_TARGET} env var expansion and TEST_COMPONENTS in sdkconfig
+        app_env = create_project('app_env', tmp_path)
+        (app_env / 'sdkconfig.defaults').write_text(
+            'CONFIG_IDF_TARGET="${IDF_TARGET}"\nTEST_COMPONENTS=freertos\n',
+            encoding='utf-8',
+        )
+
+        # 3. Parent app dir with esp32 enabled & esp32c3 disabled, plus nested child app enabled for esp32c3
+        parent_app = create_project('parent_app', tmp_path)
+        child_app = create_project('child_app', parent_app)
+        (tmp_path / '.build-test-rules.yml').write_text(
+            textwrap.dedent("""
+            parent_app:
+                enable:
+                    - if: IDF_TARGET == "esp32"
+            parent_app/child_app:
+                enable:
+                    - if: IDF_TARGET == "esp32c3"
+            """),
+            encoding='utf-8',
+        )
+        assert child_app.is_dir()
+
+        monkeypatch.setenv('IDF_TARGET', 'esp32s3')
+        collect_res = collect_apps(paths=[str(tmp_path)], include_only_enabled=True)
+
+        # In-memory sdkconfig processing must never create expanded_sdkconfig_files on disk
+        assert not list(tmp_path.rglob('expanded_sdkconfig_files'))
+
+        # Verify per-target pruning descended into parent_app/child_app for esp32c3
+        assert find_app(collect_res, parent_app, 'esp32', 'default') is not None
+        assert find_app(collect_res, parent_app, 'esp32c3', 'default') is None
+        assert find_app(collect_res, child_app, 'esp32c3', 'default') is not None
+        assert find_app(collect_res, app_fixed, 'esp32', 'default') is not None
+        assert find_app(collect_res, app_c3, 'esp32c3', 'c3') is not None
+        assert find_app(collect_res, app_env, 'esp32s3', 'default') is not None
+
+        # Compare against upstream find_apps
+        find_args = FindArguments(
+            include_all_apps=False,
+            recursive=True,
+            enable_preview_targets=True,
+            paths=[str(tmp_path)],
+        )
+        expected_apps = find_apps(find_arguments=find_args)
+
+        actual_triples = sorted(
+            (Path(proj_path).resolve(), app.target, app.config, app.build_status, app.build_comment)
+            for proj_path, proj in collect_res.projects.items()
+            for app in proj.apps
+        )
+        expected_triples = sorted(
+            (
+                Path(app.app_dir).resolve(),
+                app.target,
+                app.config_name or 'default',
+                app.build_status,
+                app.build_comment or '',
+            )
+            for app in expected_apps
+            if app.config_name is not None
+        )
+        assert actual_triples == expected_triples
+
+    def test_cached_manifest_separates_keys_and_returns_copies(self, tmp_path: Path, monkeypatch) -> None:
+        from idf_build_apps.manifest.manifest import Manifest
+
+        from idf_ci.build_collect.scripts import _cached_manifest
+
+        rules_file = tmp_path / '.build-test-rules.yml'
+        rules_file.write_text(
+            textwrap.dedent("""
+            app_a:
+                supported_toolchains:
+                    - clang
+                enable:
+                    - if: CONFIG_NAME == "cfg_a" or IDF_TARGET == "esp32c3"
+                disable_test:
+                    - if: IDF_TARGET == "esp32c3" and CONFIG_NAME == "cfg_a"
+                      reason: disabled in test
+            """),
+            encoding='utf-8',
+        )
+        (tmp_path / 'app_a').mkdir()
+        manifest = Manifest.from_files([str(rules_file)], root_path=str(tmp_path))
+        app_dir = str(tmp_path / 'app_a')
+
+        with _cached_manifest(manifest):
+            # Separate IDF_TOOLCHAIN cache key (supported_toolchains=[clang])
+            monkeypatch.setenv('IDF_TOOLCHAIN', 'gcc')
+            assert manifest.enable_build_targets(app_dir, None, 'cfg_b') == []
+
+            monkeypatch.setenv('IDF_TOOLCHAIN', 'clang')
+            t_none_a = manifest.enable_build_targets(app_dir, None, 'cfg_a')
+            t_none_b = manifest.enable_build_targets(app_dir, None, 'cfg_b')
+            t_esp32_b = manifest.enable_build_targets(app_dir, 'esp32', 'cfg_b')
+            t_esp32_a = manifest.enable_build_targets(app_dir, 'esp32', 'cfg_a')
+
+            assert 'esp32' in t_none_a
+            assert t_none_b == ['esp32c3']
+            assert t_esp32_b == []
+            assert t_esp32_a == ['esp32']
+
+            # Returning copies prevents caller mutations from poisoning cache
+            t_none_a.append('mutated_target')
+            assert 'mutated_target' not in manifest.enable_build_targets(app_dir, None, 'cfg_a')
+
+            # Separate enable_test_targets cache key & copy safety
+            test_c3_a = manifest.enable_test_targets(app_dir, 'esp32c3', 'cfg_a')
+            assert 'esp32c3' not in test_c3_a
+            test_c3_a.append('mutated_test_target')
+            assert 'mutated_test_target' not in manifest.enable_test_targets(app_dir, 'esp32c3', 'cfg_a')
+
+    def test_overlapping_duplicate_paths_first_wins_matches_find_apps(self, tmp_path: Path) -> None:
+        from idf_build_apps import find_apps
+        from idf_build_apps.args import FindArguments
+
+        app_a = create_project('a', tmp_path / 'apps')
+        assert app_a.is_dir()
+
+        paths = ['apps', './apps']
+        collect_res = collect_apps(paths=paths)
+        expected_apps = find_apps(
+            find_arguments=FindArguments(
+                include_all_apps=True,
+                recursive=True,
+                enable_preview_targets=True,
+                paths=paths,
+            )
+        )
+
+        # First-wins deduplication keeps 'apps/a' and avoids duplicate apps
+        assert list(collect_res.projects.keys()) == ['apps/a']
+        assert len(collect_res.projects['apps/a'].apps) == len(expected_apps)
+        assert collect_res.summary.total_apps == len(expected_apps)
+
+    def test_fallback_when_idf_build_apps_31_helpers_unavailable(self, tmp_path: Path, monkeypatch) -> None:
+        import idf_ci.build_collect.scripts as bc_scripts
+
+        app_c3 = create_project('app_fb', tmp_path)
+        (app_c3 / 'sdkconfig.ci.c3').write_text('CONFIG_IDF_TARGET="esp32c3"\n', encoding='utf-8')
+
+        monkeypatch.setattr(bc_scripts, '_find_app_configs_impl', None)
+        monkeypatch.setattr(bc_scripts, '_sdkconfig_defaults_candidates', None)
+        monkeypatch.setattr(bc_scripts, '_sdkconfig_target_from_match', None)
+        monkeypatch.setattr(bc_scripts, '_sdkconfig_target_with_overrides', None)
+
+        res = collect_apps(paths=[str(app_c3)])
+        assert res.summary.total_projects == 1
+        assert find_app(res, app_c3, 'esp32c3', 'c3') is not None
+        assert find_app(res, app_c3, 'esp32', 'c3') is None

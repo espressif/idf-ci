@@ -115,5 +115,6 @@ def collect(
     if output is not None:
         with open(output, 'w') as f:
             f.write(result_str)
+        logger.info('Created build collection %s file: %s', output_format, output)
     else:
         click.echo(result_str)
