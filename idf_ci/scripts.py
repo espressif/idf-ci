@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from idf_build_apps import App, build_apps, find_apps
 from idf_build_apps.constants import BuildStatus
 from idf_build_apps.manifest import DEFAULT_BUILD_TARGETS
+from idf_build_apps.utils import BaseModel as IdfBaseModel
 from idf_build_apps.utils import get_parallel_start_stop
 
 from ._compat import UNDEF, UndefinedOr, is_defined_and_satisfies, is_undefined
@@ -20,6 +21,50 @@ if t.TYPE_CHECKING:
     from .idf_pytest import PytestCase
 
 logger = logging.getLogger(__name__)
+
+
+def _sort_apps(apps: t.Iterable[App]) -> t.List[App]:
+    """Sort apps identically to ``sorted(apps)`` without ``BaseModel.__lt__`` overhead.
+
+    :param apps: Iterable of App instances to sort.
+
+    :returns: Sorted list of App instances.
+    """
+    app_list = list(apps)
+    if len(app_list) <= 1:
+        return app_list
+
+    first_cls = type(app_list[0])
+    if first_cls.__lt__ is not IdfBaseModel.__lt__ or any(type(app) is not first_cls for app in app_list):
+        return sorted(app_list)
+
+    ignore_fields = set(first_cls.__EQ_IGNORE_FIELDS__)
+    tune_fields = first_cls.__EQ_TUNE_FIELDS__
+    default_tune_fields = App.__EQ_TUNE_FIELDS__
+    field_names = tuple(
+        k for k in (*first_cls.model_fields.keys(), *first_cls.model_computed_fields.keys()) if k not in ignore_fields
+    )
+    realpath_cache: t.Dict[str, str] = {}
+
+    def _sort_key(app: App) -> t.Tuple[t.Any, ...]:
+        parts: t.List[t.Any] = []
+        for k in field_names:
+            val = getattr(app, k, '') or ''
+            if k in tune_fields:
+                tune_fn = tune_fields[k]
+                if tune_fn is default_tune_fields.get(k):
+                    str_val = str(val)
+                    tuned = realpath_cache.get(str_val)
+                    if tuned is None:
+                        tuned = os.path.realpath(os.path.expanduser(str_val))
+                        realpath_cache[str_val] = tuned
+                    val = tuned
+                else:
+                    val = str(tune_fn(val))
+            parts.append(val)
+        return tuple(parts)
+
+    return sorted(app_list, key=_sort_key)
 
 
 def _filter_apps_by_modified_files(
@@ -265,7 +310,7 @@ def get_all_apps(
         if _select_by_targets:
             apps = [app for app in apps if app.target in _select_by_targets]
 
-        return [], sorted(apps)
+        return [], _sort_apps(apps)
 
     # Get modified pytest cases if any
     modified_pytest_cases = []
@@ -364,7 +409,7 @@ def get_all_apps(
     for app in non_test_apps:
         app.preserve = settings.preserve_non_test_related_apps
 
-    return sorted(test_apps), sorted(non_test_apps)
+    return _sort_apps(test_apps), _sort_apps(non_test_apps)
 
 
 def build(
@@ -445,7 +490,7 @@ def build(
         apps = non_test_related_apps
     else:
         logger.info('Building all applications')
-        apps = sorted([*test_related_apps, *non_test_related_apps])
+        apps = _sort_apps([*test_related_apps, *non_test_related_apps])
 
     ret = build_apps(
         apps,
