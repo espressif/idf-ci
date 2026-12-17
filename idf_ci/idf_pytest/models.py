@@ -13,7 +13,7 @@ from pytest_embedded.plugin import parse_multi_dut_args
 
 from idf_ci.utils import to_list
 
-from .markers import DisableTestError, DisableTestRule, parse_disable_test_marker
+from .markers import DisableTestError, DisableTestRule, _base_nodeid, parse_disable_test_marker
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +89,16 @@ class PytestCase:
         self._disable_rule: t.Optional[DisableTestRule] = None
         self._disable_rule_parsed = False
 
+        # Cache marker-derived attributes keyed by the marker chain lengths so
+        # external plugins calling `item.add_marker(...)` invalidate automatically.
+        self._marker_cache_sig: t.Optional[t.Tuple[int, ...]] = None
+        self._cached_all_markers: t.Optional[t.Set[str]] = None
+        self._cached_emulator_marker: t.Optional[str] = None
+        self._cached_emulator_marker_set = False
+        self._cached_env_markers: t.Optional[t.Set[str]] = None
+        self._cached_runner_tags: t.Optional[t.Tuple[str, ...]] = None
+        self._cached_caseid: t.Optional[str] = None
+
     @classmethod
     def get_param(cls, item: pytest.Function, key: str, default: t.Any = None) -> t.Any:
         """Get parameter value from pytest item.
@@ -107,10 +117,17 @@ class PytestCase:
         return item.callspec.params.get(key, default) or default
 
     @classmethod
-    def from_item(cls, item: pytest.Function) -> t.Optional['PytestCase']:
+    def from_item(
+        cls,
+        item: pytest.Function,
+        *,
+        warn_missing_target: bool = True,
+    ) -> t.Optional['PytestCase']:
         """Create a PytestCase from a pytest item.
 
         :param item: Pytest function item
+        :param warn_missing_target: Whether to log a critical error when ``target`` is
+            missing
 
         :returns: PytestCase instance or None if targets not defined
         """
@@ -122,17 +139,44 @@ class PytestCase:
         targets = to_list(parse_multi_dut_args(count, cls.get_param(item, 'target', None)))  # defined fixture
 
         if targets is None or targets == [None] * count:
-            logger.critical(
-                'No "target" defined in `@pytest.mark.parametrize` for test function "%s" in file "%s. Skipping...',
-                item.name,
-                item.path,
-            )
+            if warn_missing_target:
+                logger.critical(
+                    'No "target" defined in `@pytest.mark.parametrize` for test function "%s" in file "%s". '
+                    'Skipping...',
+                    item.name,
+                    item.path,
+                    extra={'dedup_key': f'missing_target:{item.path}:{_base_nodeid(item)}'},
+                )
             return None
 
         return PytestCase(
             apps=[PytestApp(app_paths[i], targets[i], configs[i]) for i in range(count)],
             item=item,
         )
+
+    def _invalidate_marker_cache_if_needed(self) -> None:
+        sig = tuple(len(node.own_markers) for node in self.item.listchain())
+        if sig != self._marker_cache_sig:
+            self._marker_cache_sig = sig
+            self._cached_all_markers = None
+            self._cached_emulator_marker = None
+            self._cached_emulator_marker_set = False
+            self._cached_env_markers = None
+            self._cached_runner_tags = None
+            self._cached_caseid = None
+
+    def _get_all_markers(self) -> t.Set[str]:
+        self._invalidate_marker_cache_if_needed()
+        if self._cached_all_markers is None:
+            self._cached_all_markers = {marker.name for marker in self.item.iter_markers()}
+        return self._cached_all_markers
+
+    def _get_env_markers(self) -> t.Set[str]:
+        self._invalidate_marker_cache_if_needed()
+        if self._cached_env_markers is None:
+            known = self.KNOWN_ENV_MARKERS
+            self._cached_env_markers = {marker for marker in self._get_all_markers() if marker in known}
+        return self._cached_env_markers
 
     def __hash__(self) -> int:
         return hash((self.path, self.name, self.apps, self.all_markers))
@@ -156,29 +200,33 @@ class PytestCase:
 
     @property
     def env_markers(self) -> t.Set[str]:
-        return {marker for marker in self.all_markers if marker in self.KNOWN_ENV_MARKERS}
+        return set(self._get_env_markers())
 
     @property
     def env_selector(self) -> str:
         # sequence not matters, sorted for consistency
-        return ','.join(sorted(self.env_markers))
+        return ','.join(sorted(self._get_env_markers()))
 
     @property
     def runner_tags(self) -> t.Tuple[str, ...]:
-        t_amount: t.Dict[str, int] = defaultdict(int)
-        for target in sorted(self.targets):
-            t_amount[target] += 1
+        self._invalidate_marker_cache_if_needed()
+        if self._cached_runner_tags is None:
+            t_amount: t.Dict[str, int] = defaultdict(int)
+            for target in sorted(self.targets):
+                t_amount[target] += 1
 
-        tags: t.Set[str] = set()
-        for target in t_amount:
-            if t_amount[target] > 1:
-                tags.add(f'{target}_{t_amount[target]}')
-            else:
-                tags.add(target)
+            tags: t.Set[str] = set()
+            for target in t_amount:
+                if t_amount[target] > 1:
+                    tags.add(f'{target}_{t_amount[target]}')
+                else:
+                    tags.add(target)
 
-        tags.update(self.env_markers)
+            tags.update(self._get_env_markers())
 
-        return tuple(sorted(tags))
+            self._cached_runner_tags = tuple(sorted(tags))
+
+        return self._cached_runner_tags
 
     @property
     def configs(self) -> t.List[str]:
@@ -186,11 +234,15 @@ class PytestCase:
 
     @property
     def caseid(self) -> str:
-        target_str = self.targets[0] if self.is_single_dut else str(tuple(self.targets))
-        if self.emulator_marker:
-            target_str += f'_{self.emulator_marker}'
-        configs = self.configs[0] if self.is_single_dut else tuple(self.configs)
-        return f'{target_str}.{configs}.{self.name}'
+        self._invalidate_marker_cache_if_needed()
+        if self._cached_caseid is None:
+            target_str = self.targets[0] if self.is_single_dut else str(tuple(self.targets))
+            if self.emulator_marker:
+                target_str += f'_{self.emulator_marker}'
+            configs = self.configs[0] if self.is_single_dut else tuple(self.configs)
+            self._cached_caseid = f'{target_str}.{configs}.{self.name}'
+
+        return self._cached_caseid
 
     @property
     def is_single_dut(self) -> bool:
@@ -198,7 +250,7 @@ class PytestCase:
 
     @property
     def is_host_test(self) -> bool:
-        return 'host_test' in self.all_markers or 'linux' in self.targets
+        return 'host_test' in self._get_all_markers() or 'linux' in self.targets
 
     @property
     def emulator_marker(self) -> t.Optional[str]:
@@ -209,11 +261,34 @@ class PytestCase:
 
         :raises ValueError: If the case is marked with more than one emulator marker
         """
-        return get_emulator_marker(self.all_markers, name=self.name)
+        self._invalidate_marker_cache_if_needed()
+        if not self._cached_emulator_marker_set:
+            self._cached_emulator_marker = get_emulator_marker(self._get_all_markers(), name=self.name)
+            self._cached_emulator_marker_set = True
+
+        return self._cached_emulator_marker
 
     @property
     def all_markers(self) -> t.Set[str]:
-        return {marker.name for marker in self.item.iter_markers()}
+        return set(self._get_all_markers())
+
+    def get_disable_rule(self, *, warn_missing_reason: bool = True) -> t.Optional[DisableTestRule]:
+        """Get and cache the closest ``disable_test`` marker of this test case.
+
+        :param warn_missing_reason: Whether to emit a warning when ``reason`` is empty
+
+        :returns: The rule, or None if the test case has no ``disable_test`` marker
+
+        :raises pytest.UsageError: If the ``disable_test`` marker is invalid
+        """
+        if not self._disable_rule_parsed:
+            self._disable_rule = parse_disable_test_marker(
+                self.item,
+                warn_missing_reason=warn_missing_reason,
+            )
+            self._disable_rule_parsed = True
+
+        return self._disable_rule
 
     @property
     def disable_rule(self) -> t.Optional[DisableTestRule]:
@@ -223,11 +298,7 @@ class PytestCase:
 
         :raises pytest.UsageError: If the ``disable_test`` marker is invalid
         """
-        if not self._disable_rule_parsed:
-            self._disable_rule = parse_disable_test_marker(self.item)
-            self._disable_rule_parsed = True
-
-        return self._disable_rule
+        return self.get_disable_rule()
 
     @property
     def is_disabled(self) -> t.Optional[str]:
@@ -254,7 +325,7 @@ class PytestCase:
 
         return rule.report_reason if matched else None
 
-    def get_skip_reason_if_not_built(self, app_dirs: t.Optional[t.List[str]] = None) -> t.Optional[str]:
+    def get_skip_reason_if_not_built(self, app_dirs: t.Optional[t.Collection[str]] = None) -> t.Optional[str]:
         """Check if all binaries of the test case are built in the app lists.
 
         :param app_dirs: App folder paths to check
@@ -265,9 +336,10 @@ class PytestCase:
             # ignore this feature
             return None
 
+        app_dir_set = app_dirs if isinstance(app_dirs, (set, frozenset)) else set(app_dirs)
         bin_found = [0] * len(self.apps)
         for i, app in enumerate(self.apps):
-            if app.build_dir in app_dirs:
+            if app.build_dir in app_dir_set:
                 bin_found[i] = 1
 
         if sum(bin_found) == 0:

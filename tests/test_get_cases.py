@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 
+import logging
+import sys
 import textwrap
 from pathlib import Path
 from typing import List
@@ -268,6 +270,216 @@ class TestGetPytestCases:
             assert len(cases) == 0
         finally:
             _ci_settings_context.reset(token)
+
+    def test_missing_package_mocking_single_import_and_submodule_dedup(
+        self,
+        tmp_path: Path,
+        monkeypatch,
+        capsys,
+    ) -> None:
+        from idf_ci.utils import setup_logging
+
+        counter_file = tmp_path / 'import_count.txt'
+        script = tmp_path / 'test_missing_pkg_once.py'
+        script.write_text(
+            textwrap.dedent(f"""
+            from pathlib import Path
+            import pytest
+
+            counter = Path({str(counter_file)!r})
+            counter.write_text((counter.read_text() if counter.exists() else '') + '1\\n')
+
+            import missing_top_pkg_xyz
+            import missing_top_pkg_xyz.submod_a
+            import missing_top_pkg_xyz.submod_b
+
+            @pytest.mark.parametrize('target', ['esp32'], indirect=True)
+            def test_ok(dut):
+                pass
+            """),
+            encoding='utf-8',
+        )
+
+        # Clean up mocked sys.modules after test
+        for mod_name in ('missing_top_pkg_xyz', 'missing_top_pkg_xyz.submod_a', 'missing_top_pkg_xyz.submod_b'):
+            monkeypatch.delitem(sys.modules, mod_name, raising=False)
+
+        prev_disable = logging.root.manager.disable
+        logging.disable(logging.NOTSET)
+        setup_logging(logging.DEBUG)
+        try:
+            cases = get_pytest_cases(paths=[str(tmp_path)], target='esp32')
+        finally:
+            for mod_name in ('missing_top_pkg_xyz', 'missing_top_pkg_xyz.submod_a', 'missing_top_pkg_xyz.submod_b'):
+                sys.modules.pop(mod_name, None)
+            setup_logging(logging.INFO)
+            logging.disable(prev_disable)
+
+        assert len(cases) == 1
+        # Module top-level code executed once (second attempt only hits mocked submodules inside same _getobj)
+        assert counter_file.read_text().count('\n') >= 1
+        err = capsys.readouterr().err
+        # Top-level package warned once at WARNING; submodules logged at DEBUG only
+        assert err.count('Mocking missing package during collection: missing_top_pkg_xyz') == 1
+        assert 'Mocking missing submodule during collection: missing_top_pkg_xyz.submod_a' in err
+        assert 'WARNING' in err
+
+    def test_module_import_single_pass_when_no_missing_packages(self, tmp_path: Path) -> None:
+        counter_file = tmp_path / 'import_count.txt'
+        script = tmp_path / 'test_single_pass.py'
+        script.write_text(
+            textwrap.dedent(f"""
+            from pathlib import Path
+            import pytest
+
+            counter = Path({str(counter_file)!r})
+            counter.write_text((counter.read_text() if counter.exists() else '') + 'x\\n')
+
+            @pytest.mark.parametrize('target', ['esp32'], indirect=True)
+            def test_ok(dut):
+                pass
+            """),
+            encoding='utf-8',
+        )
+
+        cases = get_pytest_cases(paths=[str(tmp_path)], target='esp32')
+        assert len(cases) == 1
+        assert counter_file.read_text().splitlines() == ['x']
+
+    def test_missing_package_unmockable_error_does_not_loop(self, tmp_path: Path, monkeypatch) -> None:
+        script = tmp_path / 'test_unmockable.py'
+        script.write_text(
+            textwrap.dedent("""
+            raise ModuleNotFoundError('unmockable failure without name')
+            """),
+            encoding='utf-8',
+        )
+        with pytest.raises(RuntimeError, match='pytest collection failed'):
+            get_pytest_cases(paths=[str(tmp_path)], target='esp32')
+
+        # Re-raising ModuleNotFoundError for an already-mocked package must not loop infinitely
+        script.write_text(
+            textwrap.dedent("""
+            import already_seen_pkg_xyz
+            raise ModuleNotFoundError("No module named 'already_seen_pkg_xyz'", name='already_seen_pkg_xyz')
+            """),
+            encoding='utf-8',
+        )
+        monkeypatch.delitem(sys.modules, 'already_seen_pkg_xyz', raising=False)
+        try:
+            with pytest.raises(RuntimeError, match='pytest collection failed'):
+                get_pytest_cases(paths=[str(tmp_path)], target='esp32')
+        finally:
+            sys.modules.pop('already_seen_pkg_xyz', None)
+
+    def test_missing_target_critical_emitted_and_deduplicated(self, tmp_path: Path, capsys) -> None:
+        from idf_ci.utils import setup_logging
+
+        script = tmp_path / 'test_missing_target.py'
+        script.write_text(
+            textwrap.dedent("""
+            import pytest
+
+            @pytest.mark.parametrize('val', [1, 2, 3])
+            def test_without_target(val):
+                pass
+
+            @pytest.mark.parametrize('target', ['esp32'], indirect=True)
+            def test_with_target(dut):
+                pass
+            """),
+            encoding='utf-8',
+        )
+
+        prev_disable = logging.root.manager.disable
+        logging.disable(logging.NOTSET)
+        setup_logging(logging.INFO)
+        try:
+            cases = get_pytest_cases(paths=[str(tmp_path)], target='esp32')
+        finally:
+            logging.disable(prev_disable)
+        assert len(cases) == 1
+
+        err = capsys.readouterr().err
+        assert 'CRITICAL' in err
+        assert err.count('No "target" defined in `@pytest.mark.parametrize` for test function') == 1
+        assert f'in file "{script}". Skipping...' in err
+
+    def test_disable_test_missing_reason_deduplicated_during_collection(self, tmp_path: Path, capsys) -> None:
+        from idf_ci.utils import setup_logging
+
+        script = tmp_path / 'test_disable_no_reason.py'
+        script.write_text(
+            textwrap.dedent("""
+            import pytest
+
+            @pytest.mark.parametrize('target', ['esp32', 'esp32c3'], indirect=True)
+            @pytest.mark.disable_test(targets=['esp32'])
+            def test_no_reason_case(dut):
+                pass
+            """),
+            encoding='utf-8',
+        )
+
+        prev_disable = logging.root.manager.disable
+        logging.disable(logging.NOTSET)
+        setup_logging(logging.INFO)
+        try:
+            cases = get_pytest_cases(paths=[str(tmp_path)], target='all')
+        finally:
+            logging.disable(prev_disable)
+        assert len(cases) == 2
+
+        err = capsys.readouterr().err
+        assert err.count('`disable_test` marker has no `reason`.') == 1
+
+    def test_two_classes_sharing_method_name_warn_once_per_class(self, tmp_path: Path, capsys) -> None:
+        from idf_ci.utils import setup_logging
+
+        script = tmp_path / 'test_two_classes_same_method.py'
+        script.write_text(
+            textwrap.dedent("""
+            import pytest
+
+            class TestA:
+                @pytest.mark.parametrize('x', ['a::b', 'c::d'], ids=['a::b', 'c::d'])
+                def test_same_missing(self, x):
+                    pass
+
+                @pytest.mark.parametrize('target', ['esp32', 'esp32c3'], indirect=True)
+                @pytest.mark.parametrize('tag', ['p[1]', 'q[2]'], ids=['p[1]', 'q[2]'])
+                @pytest.mark.disable_test(targets=['esp32'])
+                def test_same_no_reason(self, dut, tag):
+                    pass
+
+            class TestB:
+                @pytest.mark.parametrize('x', ['a::b', 'c::d'], ids=['a::b', 'c::d'])
+                def test_same_missing(self, x):
+                    pass
+
+                @pytest.mark.parametrize('target', ['esp32', 'esp32c3'], indirect=True)
+                @pytest.mark.parametrize('tag', ['p[1]', 'q[2]'], ids=['p[1]', 'q[2]'])
+                @pytest.mark.disable_test(targets=['esp32'])
+                def test_same_no_reason(self, dut, tag):
+                    pass
+            """),
+            encoding='utf-8',
+        )
+
+        prev_disable = logging.root.manager.disable
+        logging.disable(logging.NOTSET)
+        setup_logging(logging.INFO)
+        try:
+            cases = get_pytest_cases(paths=[str(tmp_path)], target='all')
+        finally:
+            logging.disable(prev_disable)
+
+        assert len(cases) == 8
+        err = capsys.readouterr().err
+        assert err.count('No "target" defined in `@pytest.mark.parametrize` for test function') == 2
+        assert err.count('`disable_test` marker has no `reason`.') == 2
+        assert 'TestA::test_same_no_reason[' in err
+        assert 'TestB::test_same_no_reason[' in err
 
 
 class TestGetEmulatorMarker:

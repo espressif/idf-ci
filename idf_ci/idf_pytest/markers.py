@@ -251,10 +251,23 @@ class DisableTestRule(BaseModel):
         return f'disable_test({", ".join(parts)})'
 
 
-def parse_disable_test_marker(item: pytest.Item) -> t.Optional[DisableTestRule]:
+def _base_nodeid(item: pytest.Item) -> str:
+    parent = getattr(item, 'parent', None)
+    originalname = getattr(item, 'originalname', None)
+    if parent is not None and hasattr(parent, 'nodeid') and originalname:
+        return f'{parent.nodeid}::{originalname}'
+    return item.nodeid.split('[', 1)[0]
+
+
+def parse_disable_test_marker(
+    item: pytest.Item,
+    *,
+    warn_missing_reason: bool = True,
+) -> t.Optional[DisableTestRule]:
     """Get and validate the closest ``disable_test`` marker of a test item.
 
     :param item: The pytest test item
+    :param warn_missing_reason: Whether to emit a warning when ``reason`` is empty
 
     :returns: The validated rule, or None if the item has no ``disable_test`` marker
 
@@ -269,10 +282,15 @@ def parse_disable_test_marker(item: pytest.Item) -> t.Optional[DisableTestRule]:
     except ValidationError as e:
         raise pytest.UsageError(f'{item.nodeid}: `disable_test` marker is invalid: {e}') from e
 
-    if not rule.reason:
+    if not rule.reason and warn_missing_reason:
+        item_path = getattr(item, 'path', None)
+        extra = (
+            {'dedup_key': f'disable_test_no_reason:{item_path}:{_base_nodeid(item)}'} if item_path is not None else None
+        )
         logger.warning(
             '%s: `disable_test` marker has no `reason`.',
             item.nodeid,
+            extra=extra,
         )
 
     return rule

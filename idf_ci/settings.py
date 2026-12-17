@@ -12,7 +12,7 @@ from pathlib import Path
 from esp_bool_parser.constants import ALL_TARGETS
 from idf_build_apps import App, json_list_files_to_apps
 from idf_build_apps.constants import BuildStatus
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, PrivateAttr, model_validator
 from pydantic_settings import (
     BaseSettings as _BaseSettings,
 )
@@ -97,7 +97,12 @@ class TomlConfigSettingsSource(InitSettingsSource):
             return load(f).unwrap()
 
 
-def pick_toml_file(provided: t.Optional[PathLike], filename: str = '.idf_ci.toml') -> t.Optional[Path]:
+def pick_toml_file(
+    provided: t.Optional[PathLike],
+    filename: str = '.idf_ci.toml',
+    *,
+    log: bool = True,
+) -> t.Optional[Path]:
     """Pick a file path to use.
 
     If a file path is provided, use it. Otherwise, search up the directory tree for a
@@ -105,19 +110,22 @@ def pick_toml_file(provided: t.Optional[PathLike], filename: str = '.idf_ci.toml
 
     :param provided: Explicit path provided when instantiating this function.
     :param filename: Name of the file to search for.
+    :param log: Whether to emit a debug log when a config file is selected.
     """
     if provided:
         provided_p = Path(provided)
         if provided_p.is_file():
             fp = provided_p.resolve()
-            logger.debug(f'Loading config file: {fp}')
+            if log:
+                logger.debug(f'Loading config file: {fp}')
             return fp
 
     rv = Path.cwd()
     while len(rv.parts) > 1:
         fp = rv / filename
         if fp.is_file():
-            logger.debug(f'Loading config file: {fp}')
+            if log:
+                logger.debug(f'Loading config file: {fp}')
             return fp
 
         rv = rv.parent
@@ -731,6 +739,16 @@ class CiSettings(BaseSettings):
     gitlab: GitlabSettings = GitlabSettings()
     """GitLab-specific settings."""
 
+    _component_mapping_regexes_cache: t.Optional[t.Tuple[t.Tuple[str, ...], t.Set[re.Pattern]]] = PrivateAttr(
+        default=None
+    )
+    _component_mapping_exclude_regexes_cache: t.Optional[t.Tuple[t.Tuple[str, ...], t.Set[re.Pattern]]] = PrivateAttr(
+        default=None
+    )
+    _component_target_regexes_cache: t.Optional[t.Tuple[t.Tuple[str, ...], t.Set[re.Pattern]]] = PrivateAttr(
+        default=None
+    )
+
     @classmethod
     def settings_customise_sources(
         cls,
@@ -774,7 +792,10 @@ class CiSettings(BaseSettings):
         2. ``IDF_PATH`` environment variable
         3. Current working directory
         """
-        config_file = pick_toml_file(self.CONFIG_FILE_PATH if self.CONFIG_FILE_PATH is not None else '.idf_ci.toml')
+        config_file = pick_toml_file(
+            self.CONFIG_FILE_PATH if self.CONFIG_FILE_PATH is not None else '.idf_ci.toml',
+            log=False,
+        )
         if config_file:
             return config_file.parent.resolve()
 
@@ -790,7 +811,10 @@ class CiSettings(BaseSettings):
 
         :returns: Set of compiled regex patterns
         """
-        return {re.compile(regex) for regex in self.component_mapping_regexes + self.extend_component_mapping_regexes}
+        patterns = tuple(self.component_mapping_regexes + self.extend_component_mapping_regexes)
+        if self._component_mapping_regexes_cache is None or self._component_mapping_regexes_cache[0] != patterns:
+            self._component_mapping_regexes_cache = (patterns, {re.compile(regex) for regex in patterns})
+        return self._component_mapping_regexes_cache[1]
 
     @property
     def all_component_mapping_exclude_regexes(self) -> t.Set[re.Pattern]:
@@ -798,7 +822,13 @@ class CiSettings(BaseSettings):
 
         :returns: Set of compiled regex patterns
         """
-        return {re.compile(regex) for regex in self.component_mapping_exclude_regexes}
+        patterns = tuple(self.component_mapping_exclude_regexes)
+        if (
+            self._component_mapping_exclude_regexes_cache is None
+            or self._component_mapping_exclude_regexes_cache[0] != patterns
+        ):
+            self._component_mapping_exclude_regexes_cache = (patterns, {re.compile(regex) for regex in patterns})
+        return self._component_mapping_exclude_regexes_cache[1]
 
     @property
     def all_component_target_regexes(self) -> t.Set[re.Pattern]:
@@ -806,7 +836,10 @@ class CiSettings(BaseSettings):
 
         :returns: Set of compiled regex patterns
         """
-        return {re.compile(regex) for regex in self.component_target_regexes + self.extend_component_target_regexes}
+        patterns = tuple(self.component_target_regexes + self.extend_component_target_regexes)
+        if self._component_target_regexes_cache is None or self._component_target_regexes_cache[0] != patterns:
+            self._component_target_regexes_cache = (patterns, {re.compile(regex) for regex in patterns})
+        return self._component_target_regexes_cache[1]
 
     def get_modified_components(self, modified_files: t.Iterable[str]) -> t.Set[str]:
         """Get the set of components that have been modified based on the provided files.

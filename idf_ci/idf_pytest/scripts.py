@@ -4,21 +4,46 @@
 import io
 import logging
 import os.path
+import sys
+import time
 import typing as t
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import pytest
+from idf_build_apps import log as idf_build_apps_log
+from rich.console import Console
+from rich.logging import RichHandler
 
 from idf_ci._compat import UNDEF, UndefinedOr, is_undefined
 from idf_ci.envs import get_env_vars
 from idf_ci.settings import get_ci_settings
 
-from ..utils import remove_subfolders, setup_logging
+from ..utils import DeduplicatingLogFilter, remove_subfolders
 from .models import PytestCase
 from .plugin import IdfPytestPlugin
 
 logger = logging.getLogger(__name__)
+
+
+def _create_collection_log_handler(stream: t.TextIO, level: int, *, no_color: bool = False) -> RichHandler:
+    console = Console(file=stream, stderr=False, soft_wrap=True, no_color=no_color)
+    handler = RichHandler(
+        level,
+        console,
+        show_level=True,
+        show_path=False,
+        omit_repeated_times=False,
+    )
+    one_line_log_render = getattr(idf_build_apps_log, '_OneLineLogRender', None)
+    if one_line_log_render is not None:
+        handler._log_render = one_line_log_render(
+            show_level=True,
+            show_path=False,
+            omit_repeated_times=False,
+        )
+    handler.addFilter(DeduplicatingLogFilter())
+    return handler
 
 
 def get_pytest_cases(
@@ -95,26 +120,44 @@ def get_pytest_cases(
 
     logger.debug('Collecting pytest test cases with args: %s', args)
 
-    original_log_level = logger.parent.level  # type: ignore
-    with io.StringIO() as stdout_buffer, io.StringIO() as stderr_buffer:
-        with redirect_stdout(stdout_buffer), redirect_stderr(stderr_buffer):
-            result = pytest.main(args, plugins=[plugin])
-        stdout_content = stdout_buffer.getvalue()
-        stderr_content = stderr_buffer.getvalue()
+    original_stderr = sys.stderr
+    package_logger = logging.getLogger('idf_ci')
+    original_handlers = package_logger.handlers[:]
+    original_level = package_logger.level
+    original_propagate = package_logger.propagate
 
-    # Restore logging level as redirection changes it
-    setup_logging(level=original_log_level)
+    effective_level = original_level if original_level != logging.NOTSET else logging.INFO
+    no_color = any(getattr(getattr(h, 'console', None), 'no_color', False) for h in original_handlers)
+    collection_handler = _create_collection_log_handler(original_stderr, effective_level, no_color=no_color)
+
+    package_logger.handlers[:] = [collection_handler]
+    package_logger.setLevel(effective_level)
+    package_logger.propagate = False
+
+    start_time = time.monotonic()
+    try:
+        with io.StringIO() as stdout_buffer, io.StringIO() as stderr_buffer:
+            with redirect_stdout(stdout_buffer), redirect_stderr(stderr_buffer):
+                result = pytest.main(args, plugins=[plugin])
+            stdout_content = stdout_buffer.getvalue()
+            stderr_content = stderr_buffer.getvalue()
+    finally:
+        package_logger.handlers[:] = original_handlers
+        package_logger.setLevel(original_level)
+        package_logger.propagate = original_propagate
 
     # args is modified by pytest.main
     if 'no:idf-ci' in args:
-        logging.debug('Ignoring result from args `%s` because it contains no:idf-ci marker', args)
+        logger.debug('Ignoring result from args `%s` because it contains no:idf-ci marker', args)
         return []
 
     if 'no:pytest-embedded' in args:
-        logging.debug('Ignoring result from args `%s` because it contains no:pytest-embedded marker', args)
+        logger.debug('Ignoring result from args `%s` because it contains no:pytest-embedded marker', args)
         return []
 
     if result == pytest.ExitCode.OK:
+        elapsed = time.monotonic() - start_time
+        logger.info('Collected %d pytest cases in %.2fs', len(plugin.cases), elapsed)
         return plugin.cases
 
     raise RuntimeError(f'pytest collection failed.\nArgs: {args}\nStdout: {stdout_content}\nStderr: {stderr_content}')

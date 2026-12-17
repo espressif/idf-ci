@@ -5,7 +5,7 @@ import os
 import typing as t
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 from pydantic_settings import (
     BaseSettings,
 )
@@ -95,6 +95,8 @@ class GitlabEnvVars(BaseSettings):
     IDF_CI_BUILD_ONLY_NON_TEST_RELATED_APPS: t.Optional[bool] = None
     """Flag indicating whether to build only non-test-related apps."""
 
+    _logged_flags: t.Set[str] = PrivateAttr(default_factory=set)
+
     def model_post_init(self, __context: t.Any) -> None:
         if self.IDF_CI_BUILD_ONLY_TEST_RELATED_APPS and self.IDF_CI_BUILD_ONLY_NON_TEST_RELATED_APPS:
             raise SystemExit(
@@ -132,7 +134,9 @@ class GitlabEnvVars(BaseSettings):
         :returns: True if this is a full pipeline run, False otherwise
         """
         if self.IDF_CI_SELECT_ALL_PYTEST_CASES:
-            logger.info('Selecting all pytest cases since `IDF_CI_SELECT_ALL_PYTEST_CASES=1`')
+            if 'select_all_pytest_cases' not in self._logged_flags:
+                self._logged_flags.add('select_all_pytest_cases')
+                logger.info('Selecting all pytest cases since `IDF_CI_SELECT_ALL_PYTEST_CASES=1`')
             return True
 
         return False
@@ -145,10 +149,14 @@ class GitlabEnvVars(BaseSettings):
         """
         if self.IDF_CI_SELECT_ALL_PYTEST_CASES:
             if self.IDF_CI_SELECT_BY_FILTER_EXPR:
-                logger.warning('Ignoring `IDF_CI_SELECT_BY_FILTER_EXPR` because `IDF_CI_SELECT_ALL_PYTEST_CASES=1`')
+                if 'select_by_filter_expr_ignored' not in self._logged_flags:
+                    self._logged_flags.add('select_by_filter_expr_ignored')
+                    logger.warning('Ignoring `IDF_CI_SELECT_BY_FILTER_EXPR` because `IDF_CI_SELECT_ALL_PYTEST_CASES=1`')
             return None
         if self.IDF_CI_SELECT_BY_FILTER_EXPR:
-            logger.info('Selecting pytest cases with filter expression: %s', self.IDF_CI_SELECT_BY_FILTER_EXPR)
+            if 'select_by_filter_expr' not in self._logged_flags:
+                self._logged_flags.add('select_by_filter_expr')
+                logger.info('Selecting pytest cases with filter expression: %s', self.IDF_CI_SELECT_BY_FILTER_EXPR)
             return self.IDF_CI_SELECT_BY_FILTER_EXPR
 
         return None
@@ -161,7 +169,9 @@ class GitlabEnvVars(BaseSettings):
         """
         if self.IDF_CI_SELECT_BY_TARGETS:
             targets = [_t.strip() for _t in self.IDF_CI_SELECT_BY_TARGETS.split(',') if _t.strip()]
-            logger.info('Selecting targets: %s. ONLY build and test these targets!!!', targets)
+            if 'select_by_targets' not in self._logged_flags:
+                self._logged_flags.add('select_by_targets')
+                logger.info('Selecting targets: %s. ONLY build and test these targets!!!', targets)
             return targets
 
         return None

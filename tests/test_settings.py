@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 
+import logging
 import os
 import re
 
@@ -492,3 +493,95 @@ TEST_VAR_STR = "test_ci_value"
         CiSettings()
         assert os.getenv('TEST_VAR_BOOL') == 'False'
         assert os.getenv('TEST_VAR_STR') == 'test_ci_value'
+
+
+class TestEnvLoggingAndSettingsCaching:
+    def test_gitlab_env_vars_log_once_per_snapshot_and_reemit_on_change(self, monkeypatch, caplog):
+        from idf_ci.envs import get_env_vars
+
+        for key in (
+            'IDF_CI_SELECT_ALL_PYTEST_CASES',
+            'IDF_CI_SELECT_BY_FILTER_EXPR',
+            'IDF_CI_SELECT_BY_TARGETS',
+        ):
+            monkeypatch.delenv(key, raising=False)
+
+        monkeypatch.setenv('IDF_CI_SELECT_BY_FILTER_EXPR', 'test_alpha')
+        monkeypatch.setenv('IDF_CI_SELECT_BY_TARGETS', 'esp32, esp32c3')
+
+        with caplog.at_level(logging.INFO, logger='idf_ci.envs'):
+            envs = get_env_vars()
+            assert envs.select_by_filter_expr == 'test_alpha'
+            assert envs.select_by_filter_expr == 'test_alpha'
+            assert envs.select_by_targets == ['esp32', 'esp32c3']
+            assert envs.select_by_targets == ['esp32', 'esp32c3']
+
+        msgs = [r.getMessage() for r in caplog.records if r.name == 'idf_ci.envs']
+        assert msgs.count('Selecting pytest cases with filter expression: test_alpha') == 1
+        assert msgs.count("Selecting targets: ['esp32', 'esp32c3']. ONLY build and test these targets!!!") == 1
+
+        caplog.clear()
+        monkeypatch.setenv('IDF_CI_SELECT_ALL_PYTEST_CASES', '1')
+        with caplog.at_level(logging.INFO, logger='idf_ci.envs'):
+            envs2 = get_env_vars()
+            assert envs2.select_all_pytest_cases is True
+            assert envs2.select_all_pytest_cases is True
+            assert envs2.select_by_filter_expr is None
+            assert envs2.select_by_filter_expr is None
+
+        msgs2 = [r.getMessage() for r in caplog.records if r.name == 'idf_ci.envs']
+        assert msgs2.count('Selecting all pytest cases since `IDF_CI_SELECT_ALL_PYTEST_CASES=1`') == 1
+        assert msgs2.count('Ignoring `IDF_CI_SELECT_BY_FILTER_EXPR` because `IDF_CI_SELECT_ALL_PYTEST_CASES=1`') == 1
+
+    def test_project_root_does_not_spam_debug_log_and_pick_toml_reflects_chdir(self, tmp_path, monkeypatch, caplog):
+        from idf_ci.settings import pick_toml_file
+
+        dir_a = tmp_path / 'dir_a'
+        dir_b = tmp_path / 'dir_b'
+        dir_a.mkdir()
+        dir_b.mkdir()
+        toml_a = dir_a / '.idf_ci.toml'
+        toml_a.write_text('extend_component_mapping_regexes = []\n', encoding='utf-8')
+
+        monkeypatch.chdir(dir_a)
+        settings = CiSettings()
+        caplog.clear()
+
+        with caplog.at_level(logging.DEBUG, logger='idf_ci.settings'):
+            for _ in range(5):
+                assert settings.project_root == dir_a.resolve()
+
+        loading_logs = [r for r in caplog.records if 'Loading config file:' in r.getMessage()]
+        assert loading_logs == []
+
+        # pick_toml_file reflects newly created .idf_ci.toml and os.chdir()
+        assert pick_toml_file(None) == toml_a.resolve()
+        monkeypatch.chdir(dir_b)
+        assert pick_toml_file(None) is None
+        toml_b = dir_b / '.idf_ci.toml'
+        toml_b.write_text('', encoding='utf-8')
+        assert pick_toml_file(None) == toml_b.resolve()
+
+    def test_regex_caches_invalidate_on_in_place_mutation(self):
+        settings = CiSettings()
+
+        mapping_1 = settings.all_component_mapping_regexes
+        assert settings.all_component_mapping_regexes is mapping_1
+        settings.component_mapping_regexes.append(r'/custom_component/(.+?)/')
+        mapping_2 = settings.all_component_mapping_regexes
+        assert mapping_2 is not mapping_1
+        assert any(p.pattern == r'/custom_component/(.+?)/' for p in mapping_2)
+
+        exclude_1 = settings.all_component_mapping_exclude_regexes
+        assert settings.all_component_mapping_exclude_regexes is exclude_1
+        settings.component_mapping_exclude_regexes.append(r'^custom_exclude/')
+        exclude_2 = settings.all_component_mapping_exclude_regexes
+        assert exclude_2 is not exclude_1
+        assert any(p.pattern == r'^custom_exclude/' for p in exclude_2)
+
+        target_1 = settings.all_component_target_regexes
+        assert settings.all_component_target_regexes is target_1
+        settings.component_target_regexes.append(r'custom_target_(\w+)')
+        target_2 = settings.all_component_target_regexes
+        assert target_2 is not target_1
+        assert any(p.pattern == r'custom_target_(\w+)' for p in target_2)
