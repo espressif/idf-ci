@@ -3,6 +3,7 @@
 import logging
 import subprocess
 import typing as t
+from contextlib import contextmanager
 from pathlib import Path
 
 from idf_build_apps.log import get_rich_log_handler
@@ -44,20 +45,136 @@ def to_list(s):
     return [s]
 
 
+def normalize_log_level(level: t.Union[int, str, None], default: int = logging.INFO) -> int:
+    """Normalize a logging level value to an integer logging level.
+
+    :param level: Logging level as an integer, level name, numeric string, or ``None``.
+    :param default: Fallback logging level when ``level`` is ``None`` or unrecognized.
+
+    :returns: Normalized integer logging level.
+    """
+    if level is None or isinstance(level, bool):
+        return default
+
+    if isinstance(level, int):
+        return level
+
+    if isinstance(level, str):
+        stripped = level.strip()
+        if not stripped:
+            return default
+
+        try:
+            return int(stripped)
+        except ValueError:
+            pass
+
+        upper = stripped.upper()
+        name_to_level = getattr(logging, '_nameToLevel', None)
+        if isinstance(name_to_level, dict) and upper in name_to_level:
+            mapped = name_to_level[upper]
+            if isinstance(mapped, int):
+                return mapped
+
+        resolved = logging.getLevelName(upper)
+        if isinstance(resolved, int):
+            return resolved
+
+    return default
+
+
+class DeduplicatingLogFilter(logging.Filter):
+    """Logging filter that emits the first occurrence of a key and suppresses repeats."""
+
+    def __init__(self, name: str = '') -> None:
+        super().__init__(name)
+        self.suppressed_counts: t.Dict[t.Tuple[int, str, str], int] = {}
+        self._seen: t.Set[t.Tuple[int, str, str]] = set()
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Emit the first occurrence of each record key and suppress duplicates.
+
+        :param record: Log record being evaluated.
+
+        :returns: True if the record should be emitted, False if suppressed.
+        """
+        if not super().filter(record):
+            return False
+
+        raw_dedup_key = getattr(record, 'dedup_key', None)
+        dedup_key = record.getMessage() if raw_dedup_key is None else str(raw_dedup_key)
+        key = (record.levelno, record.name, dedup_key)
+
+        if key in self._seen:
+            self.suppressed_counts[key] = self.suppressed_counts.get(key, 0) + 1
+            return False
+
+        self._seen.add(key)
+        return True
+
+    def reset(self) -> None:
+        """Clear recorded keys and suppressed duplicate counts."""
+        self._seen.clear()
+        self.suppressed_counts.clear()
+
+    @property
+    def total_suppressed(self) -> int:
+        """Return total count of suppressed duplicate log records."""
+        return sum(self.suppressed_counts.values())
+
+    def format_summary(self) -> t.Optional[str]:
+        """Return a concise summary of suppressed duplicates, or ``None`` if none."""
+        total = self.total_suppressed
+        if total == 0:
+            return None
+        unique = len(self.suppressed_counts)
+        return f'Suppressed {total} duplicate log message(s) across {unique} unique key(s)'
+
+
+@contextmanager
+def deduplicate_logs(logger: t.Optional[logging.Logger] = None) -> t.Iterator[DeduplicatingLogFilter]:
+    """Attach a fresh :class:`DeduplicatingLogFilter` for the duration of a context block.
+
+    :param logger: Target logger whose handlers receive the filter. Defaults to the
+        ``idf_ci`` package logger.
+
+    :returns: Active :class:`DeduplicatingLogFilter` instance.
+    """
+    target_logger = logger if logger is not None else logging.getLogger(__package__)
+    dedup_filter = DeduplicatingLogFilter()
+    handlers = list(target_logger.handlers)
+    if handlers:
+        for handler in handlers:
+            handler.addFilter(dedup_filter)
+    else:
+        target_logger.addFilter(dedup_filter)
+
+    try:
+        yield dedup_filter
+    finally:
+        if handlers:
+            for handler in handlers:
+                handler.removeFilter(dedup_filter)
+        else:
+            target_logger.removeFilter(dedup_filter)
+
+
 def setup_logging(level: t.Optional[int] = logging.INFO) -> None:
     """Setup logging
 
     :param level: logging level
     """
-    if level is None:
-        level = logging.INFO
+    normalized_level = normalize_log_level(level)
 
     package_logger = logging.getLogger(__package__)
-    package_logger.setLevel(level)
+    package_logger.setLevel(normalized_level)
 
     if package_logger.hasHandlers():
         package_logger.handlers.clear()
-    package_logger.addHandler(get_rich_log_handler(level))
+
+    handler = get_rich_log_handler(normalized_level)
+    handler.addFilter(DeduplicatingLogFilter())
+    package_logger.addHandler(handler)
 
     package_logger.propagate = False
 
