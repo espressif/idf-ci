@@ -1,13 +1,11 @@
 # SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 
-import importlib.util
 import logging
 import os
 import re
 import sys
 import typing as t
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -16,7 +14,8 @@ from pytest_embedded.plugin import multi_dut_argument, multi_dut_fixture
 
 from ..envs import get_env_vars
 from ..settings import get_ci_settings
-from ..utils import setup_logging
+from ..utils import normalize_log_level, setup_logging
+from .markers import _base_nodeid
 from .models import EMULATOR_MARKER_SERVICES, PytestCase, get_emulator_marker
 
 _MODULE_NOT_FOUND_REGEX = re.compile(r"No module named '(.+?)'")
@@ -54,6 +53,10 @@ class IdfPytestPlugin:
             self.apps = None
 
         self.cases: t.List[PytestCase] = []
+        self._mocked_packages: t.Set[str] = set()
+        self._warned_mocked_top_packages: t.Set[str] = set()
+        self._warned_missing_target: t.Set[t.Tuple[str, str]] = set()
+        self._warned_missing_disable_reason: t.Set[t.Tuple[str, str]] = set()
 
     @staticmethod
     def get_case_by_item(item: pytest.Item) -> t.Optional[PytestCase]:
@@ -204,33 +207,48 @@ class IdfPytestPlugin:
         if self._is_linux_target_run(metafunc.config):
             metafunc.parametrize('embedded_services', ['idf'], indirect=True)
 
-    @pytest.hookimpl(tryfirst=True)
-    def pytest_pycollect_makemodule(
-        self,
-        module_path: Path,
-    ):
-        """Handle module collection for pytest, mocking any missing modules.
+    @pytest.hookimpl(wrapper=True)
+    def pytest_pycollect_makemodule(self):
+        """Wrap module collection to mock any missing modules during import.
 
-        This hook runs before module collection to prevent errors from missing
-        dependencies by automatically mocking them.
-
-        :param module_path: Path to the module being collected
+        :returns: Collected pytest module node
         """
-        while True:
-            try:
-                spec = importlib.util.spec_from_file_location('', module_path)
-                if spec:
-                    module = importlib.util.module_from_spec(spec)
-                    if spec.loader and module:
-                        spec.loader.exec_module(module)
-                break
-            except ModuleNotFoundError as e:
-                match = _MODULE_NOT_FOUND_REGEX.search(e.msg)
-                if match:
-                    pkg = match.group(1)
-                    logger.warning('Mocking missing package during collection: %s', pkg)
-                    sys.modules[pkg] = MagicMock()
-                    continue
+        mod = yield
+        if mod is not None and hasattr(mod, '_getobj'):
+            orig_getobj = mod._getobj
+
+            def _getobj_with_mock() -> t.Any:
+                seen_in_module: t.Set[str] = set()
+                while True:
+                    try:
+                        return orig_getobj()
+                    except (pytest.Collector.CollectError, ModuleNotFoundError) as exc:
+                        cause = exc.__cause__ if isinstance(exc, pytest.Collector.CollectError) else exc
+                        if not isinstance(cause, ModuleNotFoundError):
+                            raise exc
+
+                        pkg = getattr(cause, 'name', None)
+                        if not pkg:
+                            match = _MODULE_NOT_FOUND_REGEX.search(str(cause))
+                            pkg = match.group(1) if match else None
+
+                        if not pkg or pkg in seen_in_module:
+                            raise exc
+
+                        seen_in_module.add(pkg)
+                        sys.modules[pkg] = MagicMock()
+                        self._mocked_packages.add(pkg)
+
+                        top_pkg = pkg.split('.', 1)[0]
+                        if top_pkg not in self._warned_mocked_top_packages:
+                            self._warned_mocked_top_packages.add(top_pkg)
+                            logger.warning('Mocking missing package during collection: %s', pkg)
+                        else:
+                            logger.debug('Mocking missing submodule during collection: %s', pkg)
+
+            mod._getobj = _getobj_with_mock
+
+        return mod
 
     @pytest.hookimpl(wrapper=True)
     def pytest_collection_modifyitems(self, config: pytest.Config, items: t.List[pytest.Function]):
@@ -241,7 +259,14 @@ class IdfPytestPlugin:
         """
         # Create PytestCase objects for all items
         for item in items:
-            item.stash[IDF_CI_PYTEST_CASE_KEY] = PytestCase.from_item(item)
+            item_key = (str(item.path), _base_nodeid(item))
+            case = PytestCase.from_item(
+                item,
+                warn_missing_target=item_key not in self._warned_missing_target,
+            )
+            if case is None:
+                self._warned_missing_target.add(item_key)
+            item.stash[IDF_CI_PYTEST_CASE_KEY] = case
             item.stash[IDF_CI_PYTEST_DEBUG_INFO_KEY] = dict()
 
         # Add markers to items
@@ -266,6 +291,14 @@ class IdfPytestPlugin:
             case = self.get_case_by_item(item)
             if case is None:
                 continue
+
+            if not case._disable_rule_parsed:
+                item_key = (str(item.path), _base_nodeid(item))
+                rule = case.get_disable_rule(
+                    warn_missing_reason=item_key not in self._warned_missing_disable_reason,
+                )
+                if rule is not None and not rule.reason:
+                    self._warned_missing_disable_reason.add(item_key)
 
             is_disabled = case.is_disabled
             if is_disabled is None or collect_only:
@@ -336,7 +369,7 @@ class IdfPytestPlugin:
 
         # Filter by app list
         if self.apps is not None:
-            app_dirs = [os.path.abspath(app.build_path) for app in self.apps]
+            app_dirs = {os.path.abspath(app.build_path) for app in self.apps}
             filtered_items = []
             for item in items:
                 case = self.get_case_by_item(item)
@@ -392,7 +425,16 @@ def pytest_configure(config: pytest.Config):
 
     :param config: Pytest configuration object
     """
-    setup_logging(config.getoption('log_cli_level'))
+    package_logger = logging.getLogger('idf_ci')
+    requested_level = normalize_log_level(config.getoption('log_cli_level'))
+    if package_logger.handlers:
+        if package_logger.level == logging.NOTSET or requested_level < package_logger.level:
+            package_logger.setLevel(requested_level)
+            for handler in package_logger.handlers:
+                if handler.level == logging.NOTSET or requested_level < handler.level:
+                    handler.setLevel(requested_level)
+    else:
+        setup_logging(requested_level)
 
     cli_target = config.getoption('target') or 'all'
     sdkconfig_name = config.getoption('sdkconfig')

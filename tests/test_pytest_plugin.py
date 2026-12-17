@@ -179,3 +179,93 @@ class TestDisableTestMarker:
         res = pytester.runpytest('--target', 'esp32', '--collect-only')
         assert res.ret != 0
         res.stderr.fnmatch_lines(['*`disable_test` marker is invalid*failed to evaluate expression*'])
+
+    def test_all_markers_cache_invalidates_when_external_plugin_adds_marker(self, pytester):
+        pytester.makefile(
+            '.ini',
+            pytest="""
+                [pytest]
+                env_markers =
+                    generic: generic runner
+                    custom_env: custom runner
+                markers =
+                    custom_tag: custom marker
+            """,
+        )
+        pytester.makeconftest(
+            """
+            import pytest
+            from idf_ci.idf_pytest import IdfPytestPlugin
+
+            def pytest_collection_modifyitems(items):
+                for item in items:
+                    case = IdfPytestPlugin.get_case_by_item(item)
+                    assert case is not None
+                    # Populate marker caches before adding new markers
+                    assert 'generic' in case.all_markers
+                    assert case.env_markers == {'generic'}
+                    assert case.caseid == 'esp32.default.test_cache_invalidation'
+
+                    item.add_marker(pytest.mark.custom_env)
+                    item.add_marker(pytest.mark.qemu)
+
+                    assert 'custom_env' in case.all_markers
+                    assert 'qemu' in case.all_markers
+                    assert case.env_markers == {'generic', 'custom_env'}
+                    assert case.emulator_marker == 'qemu'
+                    assert 'custom_env' in case.runner_tags
+                    assert case.caseid == 'esp32_qemu.default.test_cache_invalidation'
+            """
+        )
+        pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.parametrize('target', ['esp32'], indirect=True)
+            @pytest.mark.generic
+            def test_cache_invalidation(dut):
+                pass
+            """
+        )
+        res = pytester.runpytest('--target', 'esp32', '--collect-only')
+        assert res.ret == 0
+
+    def test_collect_error_wrapping_module_not_found_is_mocked(self, pytester):
+        pytester.makepyfile(
+            """
+            import sys
+            import pytest
+            from idf_ci.idf_pytest.plugin import IdfPytestPlugin
+
+            def test_collect_error_wrapper():
+                plugin = IdfPytestPlugin(cli_target='all')
+
+                class FakeMod:
+                    def __init__(self):
+                        self.calls = 0
+
+                    def _getobj(self):
+                        self.calls += 1
+                        if self.calls == 1:
+                            cause = ModuleNotFoundError("No module named 'wrapped_missing_pkg_xyz'")
+                            raise pytest.Collector.CollectError('collection failed') from cause
+                        return 'ok'
+
+                gen = plugin.pytest_pycollect_makemodule()
+                next(gen)
+                try:
+                    gen.send(FakeMod())
+                except StopIteration as stop:
+                    wrapped = stop.value
+
+                sys.modules.pop('wrapped_missing_pkg_xyz', None)
+                try:
+                    assert wrapped._getobj() == 'ok'
+                    assert wrapped.calls == 2
+                    assert 'wrapped_missing_pkg_xyz' in sys.modules
+                finally:
+                    sys.modules.pop('wrapped_missing_pkg_xyz', None)
+            """
+        )
+        res = pytester.runpytest('-p', 'no:idf-ci')
+        res.assert_outcomes(passed=1)

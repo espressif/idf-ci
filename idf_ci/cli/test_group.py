@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import logging
 import os
+import time
 
 import click
 
@@ -53,14 +54,14 @@ def collect(
     output,
 ):
     """Collect and process pytest cases."""
-    grouped_cases = GroupedPytestCases(
-        get_pytest_cases(
-            paths=paths or ['.'],
-            target=target or 'all',
-            marker_expr=marker_expr,
-            filter_expr=filter_expr,
-        )
+    start_time = time.monotonic()
+    cases = get_pytest_cases(
+        paths=paths or ['.'],
+        target=target or 'all',
+        marker_expr=marker_expr,
+        filter_expr=filter_expr,
     )
+    grouped_cases = GroupedPytestCases(cases)
 
     if _format == 'raw':
         result = grouped_cases.output_as_string()
@@ -68,6 +69,13 @@ def collect(
         result = grouped_cases.output_as_github_ci()
     else:
         raise ValueError(f'Unknown output format: {_format}')
+
+    logger.info(
+        'Collected %d test cases across %d groups in %.2fs',
+        len(cases),
+        len(grouped_cases.grouped_cases),
+        time.monotonic() - start_time,
+    )
 
     if output is None:
         click.echo(result)
