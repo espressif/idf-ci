@@ -29,7 +29,11 @@ At least one of the expression, ``targets`` or ``configs`` must be given, otherw
 
 .. note::
 
-    ``disable_test`` only deselects test cases in CI. When running locally, the matching test cases are not deselected and run as usual.
+    ``disable_test`` only deselects test cases in CI. When running locally, the matching test cases are not deselected and run as usual. To keep the disabled test cases even in CI, use any of the following:
+
+    - ``--ignore-disable-test`` pytest option
+    - ``IDF_CI_IGNORE_DISABLE_TEST=1`` environment variable
+    - ``ignore_disable_test = true`` in ``.idf_ci.toml``
 
 Marker scope
 ============

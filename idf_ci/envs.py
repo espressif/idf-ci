@@ -46,6 +46,9 @@ class GitlabEnvVars(BaseSettings):
     NIGHTLY_RUN: t.Optional[str] = None
     """Only run nightly jobs and test cases."""
 
+    IDF_CI_IGNORE_DISABLE_TEST: t.Optional[bool] = None
+    """Keep test cases disabled by the ``disable_test`` marker, even in CI."""
+
     # GitLab API Authentication
     GITLAB_HTTPS_SERVER: str = 'https://gitlab.com'
     """GitLab server URL for API calls."""

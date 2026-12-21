@@ -30,6 +30,7 @@ These are **environment variables**, not CLI flags. Names, types, and defaults c
 | `PIPELINE_COMMIT_SHA` | commit SHA | Source-branch SHA rather than merge-result SHA; artifact commands try it before the branch tip when no `--commit-sha` is given. |
 | `INCLUDE_NIGHTLY_RUN` | string | Include nightly jobs/cases. |
 | `NIGHTLY_RUN` | string | Run only nightly jobs/cases. |
+| `IDF_CI_IGNORE_DISABLE_TEST` | bool | Keep test cases disabled by `disable_test`, even in CI. |
 | `IDF_CI_IS_DEBUG_PIPELINE` | boolean | Mark a debug pipeline. |
 | `EXCLUDE_RUNNER_TAGS` | semicolon-separated rules | Exclude generated test jobs by runner tags. `esp32,ip101` matches an exact tag set; `esp32,ip101,*` matches sets containing both tags. Does not change pytest collection. |
 
