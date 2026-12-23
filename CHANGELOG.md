@@ -20,6 +20,22 @@
 </div>
 <hr>
 
+## v1.7.0 (2026-12-23)
+
+### ✨ New Features
+
+- **collect**: keep collection diagnostics on stderr *(Fu Hanxi - 92f458b)*
+- add ignore_disable_test option *(Evgeny Torbin - 83de3ec)*
+
+### ⚡ Performance Improvements
+
+- **collect**: normalize pytest ignore paths once *(Fu Hanxi - 8378ba0)*
+
+### 🏗️ Changes
+
+- **build collect**: stop using temp_skip/temp_skip_ci markers to identify disabled test cases *(Evgeny Torbin - b20400e)*
+
+
 ## v1.6.4 (2026-12-16)
 
 ### 🐛 Bug Fixes
