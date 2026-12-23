@@ -16,21 +16,26 @@ from idf_build_apps.finder import find_app_configs
 from idf_ci.build_collect.scripts import collect_test_apps
 from idf_ci.utils import remove_subfolders
 
-# Disable logs for clean output
-logging.disable(logging.CRITICAL)
-
-# Skip pydantic warnings from idf-build-apps
-warnings.filterwarnings(
-    'ignore',
-    category=UserWarning,
-    message=r'Config key `pyproject_toml_.*` is set in model_config',
-)
-
 
 @click.command()
 @click.argument('paths', nargs=-1, type=click.Path(exists=True))
 def main(paths: t.Tuple[str, ...]):
     """Checks if any test cases require sdkconfig files that are missing."""
+    previous_disable_level = logging.root.manager.disable
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            'ignore',
+            category=UserWarning,
+            message=r'Config key `pyproject_toml_.*` is set in model_config',
+        )
+        logging.disable(max(previous_disable_level, logging.CRITICAL))
+        try:
+            _check_missing_configs(paths)
+        finally:
+            logging.disable(previous_disable_level)
+
+
+def _check_missing_configs(paths: t.Tuple[str, ...]) -> None:
     dirs = set()
     has_errors = False
 

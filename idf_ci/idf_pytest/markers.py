@@ -273,6 +273,9 @@ def parse_disable_test_marker(item: pytest.Item) -> t.Optional[DisableTestRule]:
         logger.warning(
             '%s: `disable_test` marker has no `reason`.',
             item.nodeid,
+            extra={'collection_key': f'{item.parent.nodeid}::{item.originalname}:missing-reason'}
+            if isinstance(item, pytest.Function) and item.parent is not None
+            else None,
         )
 
     return rule

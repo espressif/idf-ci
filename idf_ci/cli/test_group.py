@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import logging
 import os
+import time
 
 import click
 
@@ -53,6 +54,7 @@ def collect(
     output,
 ):
     """Collect and process pytest cases."""
+    start = time.monotonic()
     grouped_cases = GroupedPytestCases(
         get_pytest_cases(
             paths=paths or ['.'],
@@ -69,9 +71,15 @@ def collect(
     else:
         raise ValueError(f'Unknown output format: {_format}')
 
+    logger.info(
+        'Collected %d test cases across %d groups in %.2fs',
+        len(grouped_cases.cases),
+        len(grouped_cases.grouped_cases),
+        time.monotonic() - start,
+    )
     if output is None:
         click.echo(result)
     else:
         with open(output, 'w') as f:
             f.write(result)
-        click.echo(f'Created test cases collection file: {output}')
+        logger.info('Created test cases collection file: %s', output)

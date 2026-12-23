@@ -4,21 +4,41 @@
 import io
 import logging
 import os.path
+import sys
 import typing as t
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import pytest
+from idf_build_apps.log import get_rich_log_handler
+from rich.console import Console
 
 from idf_ci._compat import UNDEF, UndefinedOr, is_undefined
 from idf_ci.envs import get_env_vars
 from idf_ci.settings import get_ci_settings
 
-from ..utils import remove_subfolders, setup_logging
+from ..utils import remove_subfolders
 from .models import PytestCase
 from .plugin import IdfPytestPlugin
 
 logger = logging.getLogger(__name__)
+
+
+class _CollectionLogFilter(logging.Filter):
+    def __init__(self) -> None:
+        super().__init__()
+        self._seen: t.Set[t.Tuple[str, int, str]] = set()
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        diagnostic = getattr(record, 'collection_key', None)
+        if diagnostic is None:
+            return True
+
+        key = (record.name, record.levelno, diagnostic)
+        if key in self._seen:
+            return False
+        self._seen.add(key)
+        return True
 
 
 def get_pytest_cases(
@@ -95,23 +115,36 @@ def get_pytest_cases(
 
     logger.debug('Collecting pytest test cases with args: %s', args)
 
-    original_log_level = logger.parent.level  # type: ignore
-    with io.StringIO() as stdout_buffer, io.StringIO() as stderr_buffer:
-        with redirect_stdout(stdout_buffer), redirect_stderr(stderr_buffer):
-            result = pytest.main(args, plugins=[plugin])
-        stdout_content = stdout_buffer.getvalue()
-        stderr_content = stderr_buffer.getvalue()
-
-    # Restore logging level as redirection changes it
-    setup_logging(level=original_log_level)
+    package_logger = logging.getLogger('idf_ci')
+    original_handlers = package_logger.handlers[:]
+    original_level = package_logger.level
+    original_propagate = package_logger.propagate
+    handler = get_rich_log_handler(original_level or logging.INFO)
+    # Keep IDF diagnostics visible while pytest's own output is captured for errors.
+    handler.console = Console(file=sys.stderr, soft_wrap=True, no_color=handler.console.no_color)
+    handler.addFilter(_CollectionLogFilter())
+    package_logger.handlers[:] = [handler]
+    package_logger.setLevel(handler.level)
+    package_logger.propagate = False
+    try:
+        with io.StringIO() as stdout_buffer, io.StringIO() as stderr_buffer:
+            with redirect_stdout(stdout_buffer), redirect_stderr(stderr_buffer):
+                result = pytest.main(args, plugins=[plugin])
+            stdout_content = stdout_buffer.getvalue()
+            stderr_content = stderr_buffer.getvalue()
+    finally:
+        package_logger.handlers[:] = original_handlers
+        package_logger.setLevel(original_level)
+        package_logger.propagate = original_propagate
+        handler.close()
 
     # args is modified by pytest.main
     if 'no:idf-ci' in args:
-        logging.debug('Ignoring result from args `%s` because it contains no:idf-ci marker', args)
+        logger.debug('Ignoring result from args `%s` because it contains no:idf-ci marker', args)
         return []
 
     if 'no:pytest-embedded' in args:
-        logging.debug('Ignoring result from args `%s` because it contains no:pytest-embedded marker', args)
+        logger.debug('Ignoring result from args `%s` because it contains no:pytest-embedded marker', args)
         return []
 
     if result == pytest.ExitCode.OK:

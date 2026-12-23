@@ -126,6 +126,9 @@ class PytestCase:
                 'No "target" defined in `@pytest.mark.parametrize` for test function "%s" in file "%s. Skipping...',
                 item.name,
                 item.path,
+                extra={'collection_key': f'{item.parent.nodeid}::{item.originalname}:missing-target'}
+                if item.parent is not None
+                else None,
             )
             return None
 

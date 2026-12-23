@@ -97,7 +97,9 @@ class TomlConfigSettingsSource(InitSettingsSource):
             return load(f).unwrap()
 
 
-def pick_toml_file(provided: t.Optional[PathLike], filename: str = '.idf_ci.toml') -> t.Optional[Path]:
+def pick_toml_file(
+    provided: t.Optional[PathLike], filename: str = '.idf_ci.toml', *, log: bool = True
+) -> t.Optional[Path]:
     """Pick a file path to use.
 
     If a file path is provided, use it. Otherwise, search up the directory tree for a
@@ -105,19 +107,22 @@ def pick_toml_file(provided: t.Optional[PathLike], filename: str = '.idf_ci.toml
 
     :param provided: Explicit path provided when instantiating this function.
     :param filename: Name of the file to search for.
+    :param log: Whether to log the selected file.
     """
     if provided:
         provided_p = Path(provided)
         if provided_p.is_file():
             fp = provided_p.resolve()
-            logger.debug(f'Loading config file: {fp}')
+            if log:
+                logger.debug('Loading config file: %s', fp)
             return fp
 
     rv = Path.cwd()
     while len(rv.parts) > 1:
         fp = rv / filename
         if fp.is_file():
-            logger.debug(f'Loading config file: {fp}')
+            if log:
+                logger.debug('Loading config file: %s', fp)
             return fp
 
         rv = rv.parent
@@ -777,7 +782,9 @@ class CiSettings(BaseSettings):
         2. ``IDF_PATH`` environment variable
         3. Current working directory
         """
-        config_file = pick_toml_file(self.CONFIG_FILE_PATH if self.CONFIG_FILE_PATH is not None else '.idf_ci.toml')
+        config_file = pick_toml_file(
+            self.CONFIG_FILE_PATH if self.CONFIG_FILE_PATH is not None else '.idf_ci.toml', log=False
+        )
         if config_file:
             return config_file.parent.resolve()
 
