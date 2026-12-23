@@ -41,6 +41,23 @@ class _CollectionLogFilter(logging.Filter):
         return True
 
 
+class _CollectionPlugin(IdfPytestPlugin):
+    @pytest.hookimpl(wrapper=True, trylast=True)
+    def pytest_collection(self, session: pytest.Session):
+        # Avoid repeated cwd lookups when pytest checks relative ignores for each path.
+        original_options = []
+        try:
+            for name in ('ignore', 'ignore_glob'):
+                values = session.config.getoption(name)
+                if values:
+                    original_options.append((values, values[:]))
+                    values[:] = [os.path.abspath(value) for value in values]
+            return (yield)
+        finally:
+            for values, original in original_options:
+                values[:] = original
+
+
 def get_pytest_cases(
     *,
     paths: t.Optional[t.List[str]] = None,
@@ -71,7 +88,7 @@ def get_pytest_cases(
     if filter_expr is None:
         filter_expr = get_env_vars().select_by_filter_expr
 
-    plugin = IdfPytestPlugin(
+    plugin = _CollectionPlugin(
         cli_target=target,
         sdkconfig_name=sdkconfig_name,
     )

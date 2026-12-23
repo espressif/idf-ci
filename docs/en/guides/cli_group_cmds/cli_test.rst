@@ -18,6 +18,10 @@ If ``PATHS`` are not specified, tests are collected from the current directory.
 
 Collection diagnostics and the summary are written to stderr, leaving stdout for the selected output format. Run ``idf-ci --debug test collect`` to include debug diagnostics.
 
+For faster collection, restrict ``PATHS`` to the directories that contain tests. If using pytest's ``--ignore-glob`` in ``pytest.ini``, match the directory itself (for example, ``--ignore-glob '*/managed_components'``) so pytest can skip it without visiting its contents.
+
+For generated build directories, add a project-specific pattern such as ``build_esp*`` to pytest's ``norecursedirs`` while retaining the existing exclusions. Avoid broad patterns like ``build_*`` if they also match test sources such as ``examples/build_system``.
+
 Options:
 
 - ``-t, --target TARGET`` - Target chip to filter by, or ``all`` for all targets (default: ``all``)
