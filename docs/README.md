@@ -1,6 +1,6 @@
 # idf-ci docs
 
-1. Install dependencies with Python 3.9 or later
+1. Install dependencies
 
     ```sh
     pip install '.[doc]'

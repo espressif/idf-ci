@@ -21,10 +21,8 @@ To ensure all features work across the supported ESP-IDF versions, we must suppo
 
 ## Set Up the Dev Environment
 
-Installing `idf-ci` from source requires Python 3.9 or later; the wheel can still be installed on Python 3.7.
-
 ```
-uv venv --python 3.9
+uv venv --python 3.8
 uv sync --upgrade --all-extras
 . ./.venv/bin/activate
 ```
