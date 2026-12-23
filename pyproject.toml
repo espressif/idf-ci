@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools"]
-build-backend = "setuptools.build_meta"
+requires = ["flit_core>=3.12,<4"]
+build-backend = "flit_core.buildapi"
 
 [project]
 name = "idf-ci"
@@ -9,12 +9,11 @@ description = "The python library for CI/CD of ESP-IDF projects"
 readme = "README.md"
 requires-python = ">=3.7"
 authors = [{ name = "Fu Hanxi", email = "fuhanxi@espressif.com" }]
-license = { file = "LICENSE" }
+license = "Apache-2.0 AND PSF-2.0"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Framework :: Pytest",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
     "Topic :: Software Development :: Testing",
 ]
@@ -79,19 +78,8 @@ check-tests-missing-config = "idf_ci.hooks.check_tests_missing_config:main"
 [project.entry-points.pytest11]
 idf-ci = "idf_ci.idf_pytest.plugin"
 
-[tool.setuptools.packages.find]
-include = [
-    "idf_ci*",
-]
-
-[tool.setuptools.package-data]
-idf_ci = [
-    "py.typed",
-    "templates/.idf_build_apps.toml",
-    "templates/.idf_ci.toml",
-    "templates/*",
-    "build_collect/template.html",
-]
+[tool.flit.sdist]
+include = ["tests/*.py"]
 
 [tool.black]
 # stop docstrfmt from normalizing quotes in python code blocks inside docstrings,
