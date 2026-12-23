@@ -261,6 +261,11 @@ class IdfPytestPlugin:
         # Filter by `disable_test` marker
         # While collecting (`--collect-only`), the disabled items are kept.
         collect_only = bool(config.getoption('collectonly', False))
+        ignore_disable_test = (
+            bool(config.getoption('ignore_disable_test', False))
+            or bool(get_env_vars().IDF_CI_IGNORE_DISABLE_TEST)
+            or get_ci_settings().ignore_disable_test
+        )
         filtered_items = []
         for item in items:
             case = self.get_case_by_item(item)
@@ -268,7 +273,7 @@ class IdfPytestPlugin:
                 continue
 
             is_disabled = case.is_disabled
-            if is_disabled is None or collect_only:
+            if is_disabled is None or collect_only or ignore_disable_test:
                 filtered_items.append(item)
                 continue
 
@@ -376,6 +381,14 @@ def pytest_addoption(parser: pytest.Parser):
     idf_ci_group.addoption(
         '--sdkconfig',
         help='Run only tests whose apps are built with this sdkconfig name',
+    )
+    idf_ci_group.addoption(
+        '--ignore-disable-test',
+        action='store_true',
+        default=False,
+        help='Keep test cases disabled by the `disable_test` marker, even in CI. '
+        'Can also be enabled by setting `IDF_CI_IGNORE_DISABLE_TEST=1`, '
+        'or `ignore_disable_test = true` in `.idf_ci.toml`',
     )
 
     # INI values

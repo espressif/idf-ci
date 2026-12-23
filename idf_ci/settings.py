@@ -721,6 +721,9 @@ class CiSettings(BaseSettings):
     ]
     """Environment variables used to detect if running in CI."""
 
+    ignore_disable_test: bool = False
+    """Keep test cases disabled by the ``disable_test`` marker, even in CI."""
+
     local_runtime_envs: t.Dict[str, t.Any] = {}
     """Environment variables to set in local development."""
 

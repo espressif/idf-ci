@@ -6,7 +6,7 @@ import pytest
 from conftest import create_project
 
 from idf_ci.cli import click_cli
-from idf_ci.settings import CiSettings
+from idf_ci.settings import CiSettings, _refresh_ci_settings
 
 
 class TestPytestPlugin:
@@ -95,6 +95,31 @@ class TestDisableTestMarker:
             monkeypatch.delenv(env_key, raising=False)
         res = pytester.runpytest('--target', 'esp32')
         # selected, then fails because there is no build
+        res.assert_outcomes(errors=1, deselected=0)
+
+    def test_ignore_disable_test(self, pytester, monkeypatch):
+        pytester.makepyfile("""
+                import pytest
+
+                @pytest.mark.parametrize('target', ['esp32'], indirect=True)
+                @pytest.mark.disable_test(targets=['esp32'], reason='IDF-1234')
+                def test_foo(dut):
+                    pass
+            """)
+
+        # selected, then fails because there is no build
+        res = pytester.runpytest('--target', 'esp32', '--ignore-disable-test')
+        res.assert_outcomes(errors=1, deselected=0)
+
+        monkeypatch.setenv('IDF_CI_IGNORE_DISABLE_TEST', '1')
+        res = pytester.runpytest('--target', 'esp32')
+        res.assert_outcomes(errors=1, deselected=0)
+        monkeypatch.delenv('IDF_CI_IGNORE_DISABLE_TEST')
+
+        with open(pytester.path / '.idf_ci.toml', 'a') as fw:
+            fw.write('\nignore_disable_test = true\n')
+        _refresh_ci_settings()
+        res = pytester.runpytest('--target', 'esp32')
         res.assert_outcomes(errors=1, deselected=0)
 
     def test_disabled_by_targets(self, pytester):
