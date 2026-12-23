@@ -151,7 +151,7 @@ markers = [
 
 [tool.coverage.run]
 omit = [
-    "idf_ci/_vendor.py",
+    "*/idf_ci/_vendor.py",
 ]
 
 [tool.coverage.paths]
