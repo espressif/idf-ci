@@ -228,7 +228,11 @@ class IdfPytestPlugin:
                 match = _MODULE_NOT_FOUND_REGEX.search(e.msg)
                 if match:
                     pkg = match.group(1)
-                    logger.warning('Mocking missing package during collection: %s', pkg)
+                    logger.warning(
+                        'Mocking missing package during collection: %s',
+                        pkg,
+                        extra={'collection_key': f'missing-package:{pkg.partition(".")[0]}'},
+                    )
                     sys.modules[pkg] = MagicMock()
                     continue
 
@@ -405,7 +409,23 @@ def pytest_configure(config: pytest.Config):
 
     :param config: Pytest configuration object
     """
-    setup_logging(config.getoption('log_cli_level'))
+    log_level = config.getoption('log_cli_level') or config.getini('log_cli_level') or logging.INFO
+    if isinstance(log_level, str):
+        named_level = logging.getLevelName(log_level.strip().upper())
+        try:
+            log_level = named_level if isinstance(named_level, int) else int(log_level)
+        except ValueError:
+            raise pytest.UsageError(f'Invalid log_cli_level: {log_level}') from None
+
+    if any(isinstance(plugin, IdfPytestPlugin) for plugin in config.pluginmanager.get_plugins()):
+        package_logger = logging.getLogger('idf_ci')
+        # get_pytest_cases owns the temporary stderr handler and the CLI debug level.
+        if logging.NOTSET < log_level < package_logger.level:
+            package_logger.setLevel(log_level)
+            for handler in package_logger.handlers:
+                handler.setLevel(min(handler.level, log_level))
+    else:
+        setup_logging(log_level)
 
     cli_target = config.getoption('target') or 'all'
     sdkconfig_name = config.getoption('sdkconfig')

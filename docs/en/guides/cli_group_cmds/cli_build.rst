@@ -84,6 +84,8 @@ Collect all applications and their test cases, and output the report in JSON or 
 
     idf-ci build collect [OPTIONS]
 
+Progress and the collection summary are written to stderr, separately from the report.
+
 Options:
 
 - ``-p, --paths PATHS`` - Directories to search for applications (default: current directory)

@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 
+import subprocess
+import sys
 import textwrap
 from pathlib import Path
 from typing import List
@@ -65,6 +67,40 @@ class TestGetPytestCases:
         assert len(cases) == 1
         assert cases[0].targets == ['esp32']
         assert cases[0].name == 'test_foo_single'
+
+    def test_collection_diagnostics_stay_on_stderr(self, tmp_path: Path) -> None:
+        with (tmp_path / 'pytest.ini').open('a') as config:
+            config.write('\nlog_cli_level = INFO\n')
+        (tmp_path / 'test_diagnostics.py').write_text(
+            textwrap.dedent("""
+                import logging
+
+                import pytest
+
+                logging.getLogger('idf_ci').debug('debug from collection')
+
+                @pytest.mark.disable_test('IDF_TARGET == "esp32"')
+                @pytest.mark.parametrize('config', ['default', 'other'], indirect=True)
+                @pytest.mark.parametrize('target', ['esp32'], indirect=True)
+                def test_diagnostics(dut):
+                    pass
+                """)
+        )
+
+        result = subprocess.run(
+            [sys.executable, '-c', 'from idf_ci.cli import click_cli; click_cli()', '--debug', 'test', 'collect'],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert 'esp32.default.test_diagnostics' in result.stdout
+        assert 'esp32.other.test_diagnostics' in result.stdout
+        assert 'debug from collection' not in result.stdout
+        assert 'debug from collection' in result.stderr
+        assert result.stderr.count('marker has no `reason`') == 1
 
     def test_get_multi_specific(self, tmp_path: Path) -> None:
         script = tmp_path / 'test_get_multi_specific.py'

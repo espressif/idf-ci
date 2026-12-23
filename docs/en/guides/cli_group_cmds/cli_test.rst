@@ -16,6 +16,8 @@ Collect and process pytest cases based on target, markers, and paths:
 
 If ``PATHS`` are not specified, tests are collected from the current directory.
 
+Collection diagnostics and the summary are written to stderr, leaving stdout for the selected output format. Run ``idf-ci --debug test collect`` to include debug diagnostics.
+
 Options:
 
 - ``-t, --target TARGET`` - Target chip to filter by, or ``all`` for all targets (default: ``all``)

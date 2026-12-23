@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+import time
 import typing as t
 from collections import defaultdict
 from pathlib import Path
@@ -318,10 +319,11 @@ def collect_apps(
 
     :returns: CollectResult instance.
     """
-    logger.debug('Collecting apps from paths')
+    start = time.monotonic()
+    logger.info('Collecting buildable apps...')
     build_apps, paths_mapping = collect_build_apps(paths=paths, include_only_enabled=include_only_enabled)
 
-    logger.debug('Collecting apps referenced by test cases')
+    logger.info('Collecting pytest test cases...')
     test_apps = collect_test_apps(paths=paths)
 
     build_apps_by_path = group_by_path(build_apps)
@@ -330,14 +332,9 @@ def collect_apps(
     result = CollectResult()
     project_paths = list(build_apps_by_path.keys())
 
-    logger.debug('Processing apps')
-    for index, path in enumerate(sorted(project_paths)):
+    logger.info('Processing %d projects...', len(project_paths))
+    for path in sorted(project_paths):
         original_path = paths_mapping[path]
-
-        logger.debug(
-            f'Processing path {index + 1}/{len(project_paths)} '
-            f'with {len(build_apps_by_path[path])} apps: {original_path}'
-        )
 
         project_build_apps = build_apps_by_path.get(path, {})
         project_test_apps = test_apps_by_path.get(path, {})
@@ -364,6 +361,13 @@ def collect_apps(
 
     result.summary.total_projects = len(project_paths)
     result.summary.total_apps = sum(1 for app in build_apps.values() if app.build_status != BuildStatus.DISABLED)
+    logger.info(
+        'Collected %d projects, %d apps and %d test cases in %.2fs',
+        result.summary.total_projects,
+        result.summary.total_apps,
+        result.summary.total_test_cases,
+        time.monotonic() - start,
+    )
 
     return result
 
