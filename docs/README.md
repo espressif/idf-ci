@@ -9,11 +9,11 @@
 2. Build
 
     ```sh
-    sphinx-build docs/en docs/html_output
+    sphinx-build docs/en docs/en/_build
     ```
 
 3. Run for example using python `http_server`
 
     ```sh
-    python -m http.server -d docs/html_output
+    python -m http.server -d docs/en/_build
     ```

@@ -17,8 +17,7 @@ from idf_ci.hooks.check_tests_missing_config import (
 class TestCheckTestsHookIntegration:
     def run(self, paths: t.Optional[t.List[str]] = None):
         runner = CliRunner()
-        result = runner.invoke(main, paths)
-        return result
+        return runner.invoke(main, paths)
 
     @pytest.fixture(autouse=True)
     def setup_test_project(self, tmp_path: Path):

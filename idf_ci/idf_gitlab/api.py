@@ -312,7 +312,7 @@ class ArtifactManager:
         artifact_type: str,
     ) -> int:
         config = self.settings.gitlab.artifacts.s3.configs[artifact_type]
-        s3_client = self._validate_s3_client(artifact_type, False)
+        s3_client = self._validate_s3_client(artifact_type, uploading_or_not=False)
 
         def _download_task(_obj_name: str, _output_path: Path) -> None:
             logger.debug(f'Downloading {_obj_name} to {_output_path}')
@@ -353,7 +353,7 @@ class ArtifactManager:
     ) -> int:
         """Download and extract zip files from S3."""
         config = self.settings.gitlab.artifacts.s3.configs[artifact_type]
-        s3_client = self._validate_s3_client(artifact_type, False)
+        s3_client = self._validate_s3_client(artifact_type, uploading_or_not=False)
 
         def _download_and_extract(obj_name: str, zip_path: Path) -> None:
             logger.debug(f'Downloading {obj_name} to {zip_path}')
@@ -373,7 +373,7 @@ class ArtifactManager:
         execute_concurrent_tasks(tasks, task_name='downloading and extracting zip')
         return len(tasks)
 
-    def _validate_s3_client(self, artifact_type: str, uploading_or_not: bool = True) -> minio.Minio:
+    def _validate_s3_client(self, artifact_type: str, *, uploading_or_not: bool = True) -> minio.Minio:
         config = self.settings.gitlab.artifacts.s3.configs[artifact_type]
         require_non_public = uploading_or_not or not config.is_public
 

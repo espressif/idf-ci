@@ -908,9 +908,7 @@ class CiSettings(BaseSettings):
             return None
 
         # Filter for successful builds
-        built_apps = [app for app in apps if app.build_status == BuildStatus.SUCCESS]
-
-        return built_apps
+        return [app for app in apps if app.build_status == BuildStatus.SUCCESS]
 
 
 _ci_settings_context: ContextVar[t.Optional['CiSettings']] = ContextVar('ci_settings', default=None)

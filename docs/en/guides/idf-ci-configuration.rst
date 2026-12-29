@@ -63,8 +63,8 @@ Configure component extraction rules and ignored extensions in ``.idf_ci.toml``:
 .. code-block:: toml
 
     component_mapping_regexes = [
-        "/components/(.+)/",
-        "/common_components/(.+)/",
+        "/components/(.+?)/",
+        "/common_components/(.+?)/",
     ]
 
     component_ignored_file_extensions = [

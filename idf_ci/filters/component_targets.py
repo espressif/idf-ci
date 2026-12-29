@@ -174,5 +174,4 @@ def should_skip_build_for_components(
     current_target: str,
 ) -> bool:
     targets = combined_targets_for_components(modified_files, check_components)
-    should_skip = bool(targets) and 'all' not in targets and current_target not in targets
-    return should_skip
+    return bool(targets) and 'all' not in targets and current_target not in targets

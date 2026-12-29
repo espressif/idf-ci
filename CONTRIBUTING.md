@@ -17,13 +17,13 @@ The following table shows the supported ESP-IDF versions and the corresponding P
 | 6.0             | N/A                 | 3.10                           | 3.x                     | 2.x                      |
 | 6.1 (master)    | N/A                 | 3.10                           | 3.x                     | 2.x                      |
 
-To ensure all features work across the supported ESP-IDF versions, we must support the minimum Python version required by each ESP-IDF release. For example, as of 2026-03-19, the minimum Python version we support is 3.8.
+To ensure all features work across supported ESP-IDF releases and CI runners, check `requires-python` in `pyproject.toml` and the matrix in `.github/workflows/test-python.yml` for the currently enforced minimum Python version (currently 3.7+).
 
 ## Set Up the Dev Environment
 
 ```
-uv venv --python 3.8
-uv sync --upgrade --all-extras
+uv venv --python 3.10
+uv pip install -e '.[test,dev]'
 . ./.venv/bin/activate
 ```
 
@@ -32,6 +32,8 @@ uv sync --upgrade --all-extras
 ```
 pytest
 ```
+
+The S3 artifact tests in `tests/test_artifacts.py` require a local RustFS instance (`docker compose up -d`). Run offline non-S3 tests with `pytest -k 'not TestUploadDownloadArtifacts'`.
 
 ## Build Docs
 

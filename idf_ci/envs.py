@@ -74,7 +74,11 @@ class GitlabEnvVars(BaseSettings):
     """Path to the ESP-IDF directory."""
 
     EXCLUDE_RUNNER_TAGS: t.Optional[str] = None
-    """Semicolon-separated runner-tag exclusions for target tests."""
+    """Semicolon-separated runner-tag exclusions for generated GitLab test jobs (does not affect pytest collection).
+
+    ``esp32,ip101`` matches an exact tag set; ``esp32,ip101,*`` matches any tag set
+    containing both tags.
+    """
 
     # Possibly Set by `idf-ci gitlab dynamic-pipeline-variables`
     IDF_CI_IS_DEBUG_PIPELINE: t.Optional[bool] = None
