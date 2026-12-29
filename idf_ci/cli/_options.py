@@ -58,14 +58,12 @@ def option_target(func):
 
 def option_parallel(func):
     func = click.option('--parallel-count', default=1, help='Number of parallel builds')(func)
-    func = click.option('--parallel-index', default=1, help='Index of the parallel build')(func)
-    return func
+    return click.option('--parallel-index', default=1, help='Index of the parallel build')(func)
 
 
 def option_pytest(func):
     func = click.option('-m', '--marker-expr', default=UNDEF, help='Pytest marker expression, "-m" option')(func)
-    func = click.option('-k', '--filter-expr', help='Pytest filter expression, "-k" option')(func)
-    return func
+    return click.option('-k', '--filter-expr', help='Pytest filter expression, "-k" option')(func)
 
 
 def option_modified_files(func):

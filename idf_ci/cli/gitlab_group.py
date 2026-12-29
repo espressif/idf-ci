@@ -189,8 +189,9 @@ def upload_artifacts(artifact_type, commit_sha, branch, build_dir, folder):
 def generate_presigned_json(commit_sha, branch, artifact_type, expire_in_days, output, folder):
     """Generate presigned URLs for artifacts in S3 storage.
 
-    This command generates presigned URLs for artifacts that would be uploaded to S3
-    storage. The URLs can be used to download the artifacts directly from S3.
+    This command generates expiring authenticated URLs for artifacts stored in S3 so
+    they can be downloaded directly without S3 credentials. Treat the resulting JSON as
+    sensitive access material.
     """
     manager = ArtifactManager()
     presigned_urls = manager.generate_presigned_json(

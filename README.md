@@ -82,10 +82,7 @@ pytest --target esp32
 
 ## Agent skill
 
-For an AI agent **using `idf-ci` in another ESP-IDF project**, install the
-[`idf-ci` skill](skills/idf-ci/SKILL.md). It includes a command map, runnable
-examples, environment-variable formats, and safety checks for CI and artifacts.
-The agent should still check the installed CLI's `--help` before running a command.
+For an AI agent **using `idf-ci` in another ESP-IDF project**, install the [`idf-ci` skill](skills/idf-ci/SKILL.md), which points agents to the installed CLI's `--help` and `idf-ci config explain`/`show` as the source of truth.
 
 - Hermes Agent: `hermes skills install espressif/idf-ci/skills/idf-ci`
 - Agents supported by the skills CLI: `npx skills add espressif/idf-ci --skill idf-ci`
