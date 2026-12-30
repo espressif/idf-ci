@@ -20,6 +20,13 @@
 </div>
 <hr>
 
+## v1.7.1 (2026-12-30)
+
+### ✨ New Features
+
+- **gitlab**: verify release tag pipelines *(Fu Hanxi - 2970c16)*
+
+
 ## v1.7.0 (2026-12-23)
 
 ### ✨ New Features
