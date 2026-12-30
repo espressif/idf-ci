@@ -3,6 +3,8 @@
 import json
 
 import click
+from gitlab import Gitlab
+from gitlab.exceptions import GitlabError
 
 from idf_ci.cli._options import (
     option_branch,
@@ -10,7 +12,7 @@ from idf_ci.cli._options import (
     option_modified_files,
     option_paths,
 )
-from idf_ci.idf_gitlab import ArtifactManager
+from idf_ci.idf_gitlab import ArtifactManager, release_tag_pipeline
 from idf_ci.idf_gitlab import build_child_pipeline as build_child_pipeline_cmd
 from idf_ci.idf_gitlab import pipeline_variables as pipeline_variables_cmd
 from idf_ci.idf_gitlab import test_child_pipeline as test_child_pipeline_cmd
@@ -38,6 +40,50 @@ def pipeline_variables():
     """
     for k, v in pipeline_variables_cmd().items():
         click.echo(f'{k}={v}')
+
+
+@gitlab.command()
+@click.option('--token', required=True, help='GitLab access token with read_api scope.')
+@click.option(
+    '--gitlab-url',
+    envvar=['CI_SERVER_URL', 'GITLAB_HTTPS_SERVER'],
+    default='https://gitlab.com',
+    help='GitLab server URL. Defaults to CI_SERVER_URL or GITLAB_HTTPS_SERVER when set.',
+)
+@click.option(
+    '--project-id',
+    envvar=['CI_MERGE_REQUEST_PROJECT_ID', 'CI_PROJECT_ID'],
+    required=True,
+    help='GitLab project ID or path. Defaults to CI_MERGE_REQUEST_PROJECT_ID, then CI_PROJECT_ID.',
+)
+@click.option(
+    '--mr-iid',
+    envvar='CI_MERGE_REQUEST_IID',
+    required=True,
+    type=click.IntRange(min=1),
+    help='Merge request IID. Defaults to CI_MERGE_REQUEST_IID.',
+)
+@click.option(
+    '--commit-sha',
+    envvar=['CI_MERGE_REQUEST_SOURCE_BRANCH_SHA', 'CI_COMMIT_SHA'],
+    required=True,
+    help='Expected MR HEAD SHA. Defaults to CI_MERGE_REQUEST_SOURCE_BRANCH_SHA, then CI_COMMIT_SHA.',
+)
+def verify_release_tag_pipeline(token: str, gitlab_url: str, project_id: str, mr_iid: int, commit_sha: str) -> None:
+    """Verify that the current MR HEAD has a passing protected release tag pipeline."""
+    if not token:
+        raise click.BadParameter('must not be empty', param_hint='--token')
+
+    try:
+        with Gitlab(gitlab_url, private_token=token) as client:
+            project = client.projects.get(project_id, lazy=True)
+            pipeline = release_tag_pipeline.verify_release_tag_pipeline(project, mr_iid, commit_sha)
+    except GitlabError as e:
+        raise click.ClickException(f'GitLab API error: {e}') from e
+    except release_tag_pipeline.ReleaseTagPipelineError as e:
+        raise click.ClickException(str(e)) from e
+
+    click.echo(f'Verified release tag {pipeline.ref} (pipeline #{pipeline.id}) at {commit_sha}.')
 
 
 @gitlab.command()

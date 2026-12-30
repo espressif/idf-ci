@@ -4,6 +4,31 @@
 
 Reference for the ``idf-ci gitlab`` command group.
 
+*******************************
+ Verify a Release Tag Pipeline
+*******************************
+
+Use ``verify-release-tag-pipeline`` in an ESP-IDF merge request pipeline to require a passing protected version tag pipeline at the current MR HEAD:
+
+.. code-block:: bash
+
+    idf-ci gitlab verify-release-tag-pipeline --token "$READ_API_TOKEN"
+
+Pass a GitLab access token with ``read_api`` scope explicitly via ``--token``. The command does not read a token from the environment.
+
+The other options can override GitLab CI defaults:
+
+- ``--gitlab-url``: ``CI_SERVER_URL``, then ``GITLAB_HTTPS_SERVER``, then ``https://gitlab.com``.
+- ``--project-id``: ``CI_MERGE_REQUEST_PROJECT_ID``, then ``CI_PROJECT_ID``. An explicit project path also works.
+- ``--mr-iid``: ``CI_MERGE_REQUEST_IID``.
+- ``--commit-sha``: ``CI_MERGE_REQUEST_SOURCE_BRANCH_SHA``, then ``CI_COMMIT_SHA``.
+
+The command considers only the newest push or API pipeline for each ESP-IDF version tag. A version tag starts with ``v``, has at least two dot-separated ASCII numeric parts, and can have a hyphen-prefixed suffix. Examples include ``v5.4``, ``v5.4.1-rc1``, ``v5.4.1.2``, and ``v5.4.1.2-rc1``. The tag must be protected and still point to the MR HEAD.
+
+A pipeline with status ``success`` passes without inspecting jobs or bridges. A pipeline with status ``manual`` passes only if at least one job or bridge succeeded and every job or bridge that does not allow failure and is not in ``manual`` status succeeded. Only the latest attempt per name counts, with jobs and bridges considered together. All other pipeline statuses fail.
+
+The command exits nonzero with diagnostics if no tag pipeline passes.
+
 ***********
  Artifacts
 ***********
